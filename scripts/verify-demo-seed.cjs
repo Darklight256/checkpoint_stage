@@ -37,7 +37,7 @@ async function main() {
 
     await db.user.create({ data: { id: "existing-manager", fullName: "Existing", username: "existing", passwordHash: "keep-existing-hash", role: "manager" } });
     await db.tariff.create({ data: { id: "existing-tariff", name: "Existing", hourlyRate: 75000, isDefault: true } });
-    await db.device.create({ data: { id: "existing-device", name: "Existing", label: "EXISTING", status: "in_use" } });
+    await db.device.create({ data: { id: "existing-device", name: "Existing", label: "EXISTING", status: "in_use", depositPercent: 0 } });
     await db.customer.create({ data: { id: "existing-customer", fullName: "Existing" } });
     await db.setting.create({ data: { key: "reservationEnabled", value: "false" } });
 
@@ -52,6 +52,19 @@ async function main() {
     assert.equal(await db.deviceGame.count(), 22, "all sample games must be linked to their supported devices");
     assert.equal(await db.tariff.count({ where: { isDefault: true } }), 1);
     assert.equal((await db.setting.findUnique({ where: { key: "reservationEnabled" } })).value, "false");
+    assert.equal(await db.device.count({ where: { id: { startsWith: "demo-stage-device-" }, depositPercent: null } }), 6);
+
+    // Reproduce records left by the previous seed, then upgrade them once.
+    await db.device.update({ where: { id: "demo-stage-device-ps5-1" }, data: { depositPercent: 0 } });
+    await db.device.update({ where: { id: "demo-stage-device-ps5-2" }, data: { depositPercent: 25 } });
+    await db.setting.delete({ where: { key: "demoStageDepositDefaultV2" } });
+    await seedDemo(db);
+    assert.equal((await db.device.findUnique({ where: { id: "demo-stage-device-ps5-1" } })).depositPercent, null);
+    assert.equal((await db.device.findUnique({ where: { id: "demo-stage-device-ps5-2" } })).depositPercent, 25);
+    assert.equal((await db.device.findUnique({ where: { id: "existing-device" } })).depositPercent, 0);
+
+    // A later operator choice of 0% must survive future restarts.
+    await db.device.update({ where: { id: "demo-stage-device-ps5-1" }, data: { depositPercent: 0 } });
 
     await db.device.update({ where: { id: "demo-stage-device-ps5-1" }, data: { name: "Renamed by operator", status: "in_use", reservable: false } });
     await db.menuItem.update({ where: { id: "demo-stage-menu-water" }, data: { stock: 7, price: 12000 } });
@@ -66,6 +79,7 @@ async function main() {
     assert.equal(edited.name, "Renamed by operator");
     assert.equal(edited.status, "in_use");
     assert.equal(edited.reservable, false);
+    assert.equal(edited.depositPercent, 0);
     assert.equal((await db.menuItem.findUnique({ where: { id: "demo-stage-menu-water" } })).stock, 7);
     assert.equal((await db.menuItem.findUnique({ where: { id: "demo-stage-menu-water" } })).price, 12000);
     assert.equal((await db.customer.findUnique({ where: { id: "demo-stage-customer-1" } })).fullName, "Renamed customer");

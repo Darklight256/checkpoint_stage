@@ -43,6 +43,7 @@ ENV HOSTNAME=0.0.0.0
 ENV DATABASE_URL="file:/data/dev.db"
 # This repository is the staging deployment; set to 0 to stop creating demo fixtures.
 ENV SEED_DEMO_DATA=1
+ENV ALLOW_MOCK_GATEWAY=1
 
 # Non-root user
 RUN groupadd -r app && useradd -r -g app -m -d /home/app app

@@ -54,9 +54,23 @@ async function seedDemo(prisma) {
         create: {
           id: id("device-" + key), ...data, sortOrder, platformId: id("platform-" + platform),
           color: platforms.find((p) => p.key === platform).color,
-          depositPercent: 0,
+          depositPercent: null,
         },
       });
+    }
+
+    // Older staging fixtures explicitly overrode the shop-wide deposit with 0%.
+    // Upgrade only those known fixtures once; later operator overrides are preserved.
+    const depositUpgradeKey = "demoStageDepositDefaultV2";
+    if (!(await db.setting.findUnique({ where: { key: depositUpgradeKey } }))) {
+      await db.device.updateMany({
+        where: {
+          id: { in: devices.map((device) => id("device-" + device.key)) },
+          depositPercent: 0,
+        },
+        data: { depositPercent: null },
+      });
+      await db.setting.create({ data: { key: depositUpgradeKey, value: "true" } });
     }
 
     const games = [
