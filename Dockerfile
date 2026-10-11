@@ -11,8 +11,8 @@ RUN apt-get update -qq \
   && rm -rf /var/lib/apt/lists/*
 COPY package*.json ./
 COPY prisma ./prisma
-RUN npm ci --no-audit --no-fund --ignore-scripts \
-  && npx prisma generate
+RUN npm ci --no-audit --no-fund --ignore-scripts
+RUN npx prisma generate
 
 # ── Stage 2: build ──
 FROM docker.arvancloud.ir/library/node:22-slim AS builder
