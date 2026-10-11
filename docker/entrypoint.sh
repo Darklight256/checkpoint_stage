@@ -32,5 +32,10 @@ if [ "$SEED_ON_BOOT" = "1" ]; then
   "
 fi
 
+if [ "$SEED_DEMO_DATA" = "1" ]; then
+  echo "▸ Preparing staging demo data..."
+  node ./scripts/seed-demo.cjs
+fi
+
 echo "▸ Starting server on :${PORT}..."
 exec node server.js

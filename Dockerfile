@@ -41,6 +41,8 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 ENV DATABASE_URL="file:/data/dev.db"
+# This repository is the staging deployment; set to 0 to stop creating demo fixtures.
+ENV SEED_DEMO_DATA=1
 
 # Non-root user
 RUN groupadd -r app && useradd -r -g app -m -d /home/app app
@@ -54,6 +56,7 @@ COPY --from=builder --chown=app:app /app/node_modules/.prisma ./node_modules/.pr
 COPY --from=builder --chown=app:app /app/node_modules/@prisma ./node_modules/@prisma
 COPY --from=builder --chown=app:app /app/node_modules/prisma ./node_modules/prisma
 COPY --from=builder --chown=app:app /app/prisma ./prisma
+COPY --from=builder --chown=app:app /app/scripts/seed-demo.cjs ./scripts/seed-demo.cjs
 
 # Persistent data dir for SQLite
 RUN mkdir -p /data && chown app:app /data
