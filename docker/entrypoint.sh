@@ -1,0 +1,36 @@
+#!/bin/sh
+set -e
+
+# Push schema (creates DB if missing, adds new columns/tables; safe to re-run)
+echo "▸ Syncing database schema..."
+node ./node_modules/prisma/build/index.js db push --skip-generate
+
+# Seed only on first run (when no users exist)
+if [ "$SEED_ON_BOOT" = "1" ]; then
+  echo "▸ Seeding default data..."
+  node -e "
+    const { PrismaClient } = require('@prisma/client');
+    const { createHash } = require('crypto');
+    const p = new PrismaClient();
+    (async () => {
+      const u = await p.user.count();
+      if (u > 0) { console.log('  (users exist, skipping seed)'); process.exit(0); }
+      const hash = (s) => createHash('sha256').update(s + '::gamenet-salt').digest('hex');
+      const pw = process.env.DEFAULT_OPERATOR_PASSWORD || '1234';
+      await p.user.createMany({ data: [
+        { fullName: 'مدیر', username: 'admin', passwordHash: hash(pw), role: 'manager' },
+        { fullName: 'کارمند گیم‌نت', username: 'worker', passwordHash: hash(pw), role: 'worker' },
+      ]});
+      await p.tariff.create({ data: {
+        name: 'تعرفه استاندارد', isDefault: true, pricingMode: 'flat', perPersonRates: '[]',
+        hourlyRate: 80000, minimumCharge: 20000,
+        billingUnit: 15, roundingRule: 'up', extraPersonRate: 20000,
+        timeRules: '[]', categoryRates: '{\"normal\":1,\"vip\":1.2}',
+      }});
+      console.log('  ✓ seeded admin + worker (password: ' + pw + ')');
+    })().finally(() => p.\$disconnect());
+  "
+fi
+
+echo "▸ Starting server on :${PORT}..."
+exec node server.js

@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Checkpoint">
+  <defs>
+    <linearGradient id="pin" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3b82f6"/>
+      <stop offset="1" stop-color="#1d4ed8"/>
+    </linearGradient>
+    <linearGradient id="pad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#67e8f9"/>
+      <stop offset="1" stop-color="#22d3ee"/>
+    </linearGradient>
+  </defs>
+
+  <!-- background tile -->
+  <rect width="512" height="512" rx="112" fill="#0f1623"/>
+
+  <!-- location pin -->
+  <path fill="url(#pin)" d="M256 86
+    C 174 86 118 146 118 222
+    C 118 318 256 430 256 430
+    C 256 430 394 318 394 222
+    C 394 146 338 86 256 86 Z"/>
+
+  <!-- gamepad body -->
+  <rect x="170" y="168" width="172" height="92" rx="40" fill="url(#pad)"
+        stroke="#0f1623" stroke-width="10"/>
+
+  <!-- d-pad (left) -->
+  <rect x="201" y="196" width="16" height="40" rx="4" fill="#0f1623"/>
+  <rect x="189" y="208" width="40" height="16" rx="4" fill="#0f1623"/>
+
+  <!-- buttons (right, diamond) -->
+  <circle cx="300" cy="200" r="9" fill="#0f1623"/>
+  <circle cx="300" cy="232" r="9" fill="#0f1623"/>
+  <circle cx="284" cy="216" r="9" fill="#0f1623"/>
+  <circle cx="316" cy="216" r="9" fill="#0f1623"/>
+</svg>

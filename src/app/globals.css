@@ -1,0 +1,152 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Persian font (Vazirmatn) — self-hosted via CDN as a quick start */
+@import url("https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css");
+
+@layer base {
+  :root {
+    /* Light theme */
+    --bg: 248 250 252;       /* slate-50 */
+    --bg-card: 255 255 255;
+    --bg-subtle: 241 245 249;
+    --fg: 15 23 42;          /* slate-900 */
+    --fg-muted: 71 85 105;   /* slate-600 */
+    --fg-subtle: 148 163 184;
+    --border: 226 232 240;
+    --border-strong: 203 213 225;
+    --brand: 37 99 235;       /* blue-600 */
+    --brand-hover: 29 78 216;
+    --success: 22 163 74;
+    --warning: 180 83 9;      /* amber-700 — AA contrast on light bg */
+    --danger: 220 38 38;
+    --info: 14 165 233;
+  }
+
+  .dark {
+    --bg: 8 12 22;
+    --bg-card: 17 24 39;
+    --bg-subtle: 30 41 59;
+    --fg: 241 245 249;
+    --fg-muted: 148 163 184;
+    --fg-subtle: 100 116 139;
+    --border: 30 41 59;
+    --border-strong: 51 65 85;
+    --brand: 59 130 246;
+    --brand-hover: 96 165 250;
+    --success: 34 197 94;
+    --warning: 250 204 21;
+    --danger: 239 68 68;
+    --info: 56 189 248;
+  }
+
+  html, body {
+    height: 100%;
+    background: rgb(var(--bg));
+    color: rgb(var(--fg));
+  }
+
+  body {
+    font-family: "Vazirmatn", system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-feature-settings: "ss01", "cv01";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* Smoother numbers in tables/timers */
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb {
+    background: rgb(var(--border-strong));
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover { background: rgb(var(--fg-subtle)); }
+
+  /* Disable iOS tap highlight */
+  * { -webkit-tap-highlight-color: transparent; }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5
+           text-sm font-medium transition-all duration-150 select-none
+           focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50
+           disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+  .btn-primary {
+    @apply btn bg-brand text-white hover:bg-brand-hover shadow-sm;
+  }
+  .btn-secondary {
+    @apply btn bg-bg-subtle text-fg border border-border hover:border-border-strong;
+  }
+  .btn-ghost {
+    @apply btn text-fg-muted hover:bg-bg-subtle hover:text-fg;
+  }
+  .btn-danger {
+    @apply btn bg-danger text-white hover:opacity-90;
+  }
+  .btn-success {
+    @apply btn bg-success text-white hover:opacity-90;
+  }
+  .btn-icon {
+    @apply btn h-10 w-10 p-0;
+  }
+
+  .input, .select, .textarea {
+    @apply w-full rounded-xl bg-bg-card border border-border px-4 py-2.5
+           text-sm text-fg placeholder:text-fg-subtle
+           focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20
+           transition-all;
+  }
+
+  .label {
+    @apply block text-sm font-medium text-fg-muted mb-1.5;
+  }
+
+  .card {
+    @apply rounded-2xl bg-bg-card border border-border;
+  }
+
+  .badge {
+    @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5
+           text-xs font-medium;
+  }
+  .badge-success { @apply badge bg-success/15 text-success; }
+  .badge-warning { @apply badge bg-warning/15 text-warning; }
+  .badge-danger  { @apply badge bg-danger/15 text-danger; }
+  .badge-info    { @apply badge bg-info/15 text-info; }
+  .badge-muted   { @apply badge bg-bg-subtle text-fg-muted; }
+
+  .nav-link {
+    @apply flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium
+           text-fg-muted hover:bg-bg-subtle hover:text-fg transition-colors;
+  }
+  .nav-link.active {
+    @apply bg-brand/10 text-brand;
+  }
+
+  /* Status pill colors */
+  .status-free      { @apply bg-success/15 text-success border-success/30; }
+  .status-in_use    { @apply bg-info/15 text-info border-info/30; }
+  .status-reserved  { @apply bg-warning/15 text-warning border-warning/30; }
+  .status-paused    { @apply bg-warning/15 text-warning border-warning/30; }
+  .status-out_of_service { @apply bg-fg-subtle/20 text-fg-muted border-fg-subtle/30; }
+
+  /* Force LTR for phone numbers, codes, coordinates inside RTL text */
+  .dir-ltr { direction: ltr; }
+  .dir-rtl { direction: rtl; }
+}
+
+/* Print styles for invoices */
+@media print {
+  body { background: #fff !important; color: #000 !important; }
+  .no-print { display: none !important; }
+  .print-only { display: block !important; }
+  .card { border: 1px solid #ddd !important; box-shadow: none !important; }
+}
+.print-only { display: none; }

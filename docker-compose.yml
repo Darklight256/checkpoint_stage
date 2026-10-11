@@ -1,0 +1,30 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: gamenet-checkpoint:latest
+    container_name: gamenet
+    init: true
+    restart: unless-stopped
+    ports:
+      - "3030:3000"
+    volumes:
+      - gamenet-data:/data
+    environment:
+      - NODE_ENV=production
+      - DATABASE_URL=file:/data/dev.db
+      - SEED_ON_BOOT=1
+      - DEFAULT_OPERATOR_PASSWORD=1234
+      - SHOP_NAME=گیم نت چک‌پوینت
+      - TZ=Asia/Tehran
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:3000/login').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+volumes:
+  gamenet-data:
+    driver: local

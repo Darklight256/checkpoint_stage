@@ -1,0 +1,19 @@
+node_modules
+**/node_modules
+# The Capacitor worker app is a separate project; the web image never builds it,
+# and including it makes `next build` type-check files that need mobile/node_modules.
+mobile
+.next
+.git
+.gitignore
+*.md
+.env.local
+.env.production.local
+.env.development.local
+prisma/dev.db
+prisma/dev.db-journal
+prisma/build.db
+.DS_Store
+.claude
+.vscode
+*.log

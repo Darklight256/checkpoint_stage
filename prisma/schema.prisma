@@ -1,0 +1,567 @@
+// GameNet Management System — Prisma Schema
+// Database: SQLite (dev). Migrate to PostgreSQL for SaaS by changing the provider.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────────────────────
+// AUTH & USERS
+// ─────────────────────────────────────────────────────────────
+
+model User {
+  id           String   @id @default(cuid())
+  fullName     String
+  username     String   @unique
+  passwordHash String
+  role         String   @default("operator") // operator | manager | worker
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  sessions   Session[]      @relation("CreatedSessions")
+  endedBy    Session[]      @relation("EndedSessions")
+  payments   Payment[]
+  expenses   Expense[]
+  activities ActivityLog[]
+  locations  WorkerLocation[]
+  mobileTokens MobileToken[]
+}
+
+// ─────────────────────────────────────────────────────────────
+// MOBILE APP — auth tokens & worker location tracking
+// ─────────────────────────────────────────────────────────────
+
+model MobileToken {
+  token     String    @id
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device    String?
+  createdAt DateTime  @default(now())
+  lastSeen  DateTime  @default(now())
+  expiresAt DateTime?
+  revokedAt DateTime?
+
+  @@index([userId])
+}
+
+model WorkerLocation {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lat        Float
+  lng        Float
+  accuracy   Float?
+  speed      Float?
+  battery    Int?
+  isMock     Boolean  @default(false)   // GPS-spoofing flag from the device
+  recordedAt DateTime                   // device timestamp (may be offline-buffered)
+  createdAt  DateTime @default(now())   // server receive time
+
+  @@index([userId, recordedAt])
+}
+
+// ─────────────────────────────────────────────────────────────
+// DEVICES
+// ─────────────────────────────────────────────────────────────
+
+model Device {
+  id        String   @id @default(cuid())
+  name      String   // e.g. "PS5 - 1"
+  label     String   // short label like "PS1"
+  category  String   @default("normal") // normal | vip
+  status    String   @default("free")   // free | in_use | reserved | out_of_service
+  color     String   @default("#3b82f6")
+  sortOrder Int      @default(0)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  // Online reservation
+  platformId     String?
+  platform       Platform? @relation(fields: [platformId], references: [id])
+  maxPlayers     Int       @default(4)
+  reservable     Boolean   @default(true) // listed for online booking
+  depositPercent Float?    // null → settings.reservationDepositPercent
+
+  sessions         Session[]
+  reservations     Reservation[]
+  games            DeviceGame[]
+  reservationSlots ReservationSlot[]
+}
+
+// ─────────────────────────────────────────────────────────────
+// CUSTOMERS (CRM)
+// ─────────────────────────────────────────────────────────────
+
+model Customer {
+  id            String   @id @default(cuid())
+  fullName      String
+  phone         String?  @unique
+  walletBalance Float    @default(0)
+  tags          String   @default("[]") // JSON array of strings: ["VIP", "وفادار"]
+  notes         String?
+  totalSessions Int      @default(0)
+  totalSpent    Float    @default(0)
+  createdAt     DateTime @default(now())
+
+  // Customer panel (self-service profile)
+  email              String?
+  birthDate          DateTime?
+  gender             String?   // "male" | "female" | null
+  profileCompletedAt DateTime?
+  lastLoginAt        DateTime?
+
+  sessionPlayers   SessionPlayer[]
+  payments         Payment[]
+  reservations     Reservation[]
+  customerSessions CustomerSession[]
+}
+
+// Customer login session. The raw token lives only in the gn_cust cookie;
+// the DB keeps its sha256 hash.
+model CustomerSession {
+  id         String    @id @default(cuid())
+  tokenHash  String    @unique
+  customerId String
+  customer   Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  userAgent  String?
+  ip         String?
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+
+  @@index([customerId])
+}
+
+// SMS login codes (hashed). A verified code for an unknown phone carries a
+// one-time signup ticket (sha256 of the gn_cust_signup cookie token).
+model OtpCode {
+  id              String    @id @default(cuid())
+  phone           String    // normalized 09XXXXXXXXX
+  codeHash        String
+  attempts        Int       @default(0)
+  expiresAt       DateTime
+  consumedAt      DateTime?
+  ip              String?
+  signupTokenHash String?   @unique
+  signupUsedAt    DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@index([phone, createdAt])
+}
+
+// ─────────────────────────────────────────────────────────────
+// PRICING ENGINE
+// ─────────────────────────────────────────────────────────────
+
+model Tariff {
+  id             String  @id @default(cuid())
+  name           String
+  isDefault      Boolean @default(false)
+  active         Boolean @default(true)
+
+  // Pricing mode: "flat" (hourlyRate + extraPersonRate per extra player)
+  //            or "tiered" (per-person hourly rates, e.g. 1st=120k, 2nd=100k)
+  pricingMode    String  @default("flat")
+  // JSON array of per-person hourly rates for "tiered" mode.
+  // e.g. [120000, 100000, 80000] → person1=120k/h, person2=100k/h, rest=80k/h
+  perPersonRates String  @default("[]")
+
+  // Base rate in Toman per hour (used in "flat" mode and as fallback)
+  hourlyRate     Float
+  // Minimum charge per session
+  minimumCharge  Float   @default(0)
+  // Billing unit in minutes (15, 30, 60). 65 min, unit 15, round "up" → 75 min
+  billingUnit    Int     @default(15)
+  // Rounding rule: up | down | nearest
+  roundingRule   String  @default("up")
+  // Charge per extra player above the first (flat mode only)
+  extraPersonRate Float  @default(0)
+
+  // JSON array of time-based rules:
+  // [{ "name":"شب","daysOfWeek":[0,1,2,3,4,5,6],
+  //    "startTime":"22:00","endTime":"02:00","multiplier":1.3 }]
+  timeRules      String  @default("[]")
+
+  // JSON: per-category multiplier overrides: { "vip": 1.2 }
+  categoryRates  String  @default("{}")
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  sessions  Session[]
+  platforms Platform[]
+}
+
+// ─────────────────────────────────────────────────────────────
+// SESSIONS — heart of the system
+// ─────────────────────────────────────────────────────────────
+
+model Session {
+  id              String    @id @default(cuid())
+  deviceId        String
+  device          Device    @relation(fields: [deviceId], references: [id])
+  tariffId        String
+  tariff          Tariff    @relation(fields: [tariffId], references: [id])
+
+  startedAt       DateTime  @default(now())
+  endedAt         DateTime?
+  status          String    @default("active") // active | paused | ended | canceled
+
+  numberOfPlayers Int       @default(1)
+  notes           String?
+  clientRef       String?   @unique // idempotency key for offline (mobile) sessions
+  source          String    @default("web") // web | mobile
+
+  // Computed at end-time
+  durationMinutes Int       @default(0) // total active minutes (excluding pauses)
+  billedMinutes   Int       @default(0) // minutes actually charged (after rounding/override)
+  manualMinutes   Int?      // worker override of billed minutes (null = automatic)
+  pausedMinutes   Int       @default(0)
+  subtotal        Float     @default(0) // device cost only
+  menuTotal       Float     @default(0) // food/drinks
+  discountAmount  Float     @default(0)
+  taxAmount       Float     @default(0)
+  finalAmount     Float     @default(0)
+
+  // Snapshot of pricing details for transparency
+  pricingSnapshot String?  // JSON: { rate, units, breakdown:[...] }
+
+  createdById     String
+  createdBy       User      @relation("CreatedSessions", fields: [createdById], references: [id])
+  endedById       String?
+  endedBy         User?     @relation("EndedSessions", fields: [endedById], references: [id])
+
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  players  SessionPlayer[]
+  pauses   SessionPause[]
+  payments Payment[]
+  invoice  Invoice?
+  orders   MenuOrder[]
+
+  @@index([status])
+  @@index([startedAt])
+  @@index([deviceId, status])
+}
+
+model SessionPlayer {
+  id         String   @id @default(cuid())
+  sessionId  String
+  session    Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  customerId String?
+  customer   Customer? @relation(fields: [customerId], references: [id])
+  // For walk-in / anonymous
+  displayName String?
+
+  // Split share
+  shareType  String  @default("equal") // equal | percentage | manual
+  sharePercent Float @default(0)
+  shareAmount  Float @default(0)
+
+  @@unique([sessionId, customerId])
+}
+
+model SessionPause {
+  id        String   @id @default(cuid())
+  sessionId String
+  session   Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  pausedAt  DateTime @default(now())
+  resumedAt DateTime?
+  reason    String?
+}
+
+// ─────────────────────────────────────────────────────────────
+// PAYMENTS & INVOICES
+// ─────────────────────────────────────────────────────────────
+
+model Payment {
+  id         String   @id @default(cuid())
+  sessionId  String?
+  session    Session? @relation(fields: [sessionId], references: [id])
+  invoiceId  String?
+  invoice    Invoice? @relation(fields: [invoiceId], references: [id])
+  customerId String?
+  customer   Customer? @relation(fields: [customerId], references: [id])
+
+  amount     Float
+  method     String   // cash | card | online | wallet | transfer | mixed
+  status     String   @default("completed") // pending | completed | failed | refunded
+  reference  String?  // tx ref, receipt #
+  link       String?  // online payment link if any
+  notes      String?  // also used as the offline payment comment
+
+  // Offline (mobile app) support
+  offline    Boolean  @default(false)
+  proofImage String?  // data URL of a transfer screenshot for offline payments
+  clientRef  String?  @unique // client-generated id for idempotent offline sync
+
+  paidAt     DateTime @default(now())
+
+  createdById String
+  createdBy   User   @relation(fields: [createdById], references: [id])
+
+  @@index([sessionId])
+  @@index([paidAt])
+}
+
+model Invoice {
+  id          String  @id @default(cuid())
+  code        String  @unique // human-readable: INV-2026-0001
+  sessionId   String  @unique
+  session     Session @relation(fields: [sessionId], references: [id])
+
+  totalAmount Float
+  paidAmount  Float   @default(0)
+  status      String  @default("unpaid") // unpaid | partial | paid | refunded
+
+  // Snapshot at time of issuance
+  customerName String?
+  customerPhone String?
+  itemsJson    String  // JSON snapshot of all line items
+
+  createdAt    DateTime @default(now())
+
+  payments     Payment[]
+}
+
+// ─────────────────────────────────────────────────────────────
+// MENU (Drinks / Snacks)
+// ─────────────────────────────────────────────────────────────
+
+model MenuItem {
+  id        String  @id @default(cuid())
+  name      String
+  category  String  @default("drink") // drink | snack | other
+  price     Float
+  stock     Int?    // null = unlimited
+  active    Boolean @default(true)
+  image     String?
+  sortOrder Int     @default(0)
+
+  orders    MenuOrder[]
+}
+
+model MenuOrder {
+  id          String   @id @default(cuid())
+  sessionId   String
+  session     Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  menuItemId  String
+  menuItem    MenuItem @relation(fields: [menuItemId], references: [id])
+
+  quantity    Int     @default(1)
+  unitPrice   Float
+  totalPrice  Float
+  notes       String?
+
+  createdAt   DateTime @default(now())
+}
+
+// ─────────────────────────────────────────────────────────────
+// RESERVATIONS
+// ─────────────────────────────────────────────────────────────
+
+model Reservation {
+  id         String   @id @default(cuid())
+  deviceId   String
+  device     Device   @relation(fields: [deviceId], references: [id])
+  customerId String?
+  customer   Customer? @relation(fields: [customerId], references: [id])
+  customerName String?
+  customerPhone String?
+
+  scheduledFor DateTime
+  durationMinutes Int @default(60)
+  status     String  @default("pending") // pending | pending_payment | confirmed | started | completed | canceled | expired | no_show
+  notes      String?
+
+  createdAt  DateTime @default(now())
+
+  // Online reservation
+  code                 String?   @unique           // "R" + 6 random digits
+  source               String    @default("staff") // staff | online | block
+  gameId               String?
+  game                 Game?     @relation(fields: [gameId], references: [id])
+  numberOfPlayers      Int       @default(1)
+  endsAt               DateTime? // scheduledFor + durationMinutes
+  businessDate         String?   // "YYYY-MM-DD" business-day snapshot
+  estimatedAmount      Float     @default(0) // server-computed estimate of the full play cost
+  pricingSnapshot      String?   // JSON { tariffId, tariffName, hours, players, breakdown, total }
+  depositPercent       Float     @default(0)
+  depositAmount        Float     @default(0)
+  depositStatus        String    @default("none") // none | pending | paid | applied | forfeited | refunding | refunded
+  depositIsTest        Boolean   @default(false) // confirmed by the mock gateway → no real money
+  forfeitedAmount      Float     @default(0)
+  refundAmount         Float     @default(0)
+  refundStatus         String    @default("none") // none | pending | completed
+  refundMethod         String?   // wallet | card
+  refundDestination    String?   // card number or شبا (digits only)
+  refundReference      String?   // staff-entered tracking
+  refundedAt           DateTime?
+  cancelDeadlineHours  Float     @default(0) // policy snapshot at creation
+  cancelPenaltyPercent Float     @default(0)
+  holdExpiresAt        DateTime?
+  holdCount            Int       @default(0)
+  confirmedAt          DateTime?
+  checkedInAt          DateTime?
+  canceledAt           DateTime?
+  canceledBy           String?   // customer | staff | system
+  cancelReason         String?
+  staffNote            String?
+  updatedAt            DateTime  @default(now()) @updatedAt
+
+  slots    ReservationSlot[]
+  payments ReservationPayment[]
+
+  @@index([customerId, scheduledFor])
+  @@index([deviceId, scheduledFor])
+  @@index([status])
+}
+
+// DB-enforced no-double-booking: one row per booked hour.
+model ReservationSlot {
+  id            String      @id @default(cuid())
+  deviceId      String
+  device        Device      @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  startsAt      DateTime    // hour-aligned (server-local HH:00:00.000)
+  reservationId String
+  reservation   Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+
+  @@unique([deviceId, startsAt])
+  @@index([reservationId])
+}
+
+model ReservationPayment {
+  id              String      @id @default(cuid())
+  reservationId   String
+  reservation     Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  amount          Float
+  provider        String      // "mock" (only one implemented now)
+  status          String      @default("pending") // pending | completed | failed | canceled | refund_pending | refunded
+  token           String      @unique // 32-byte random base64url; used in gateway URLs / as orderId
+  trackId         String?
+  refId           String?     // bank reference on success
+  cardMask        String?
+  gatewayState    String?     // MOCK ONLY: simulated bank decision "paid" | "failed" | "canceled"
+  failReason      String?
+  createdAt       DateTime    @default(now())
+  paidAt          DateTime?
+  refundedAt      DateTime?
+  refundReference String?
+
+  @@index([reservationId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// GAME CATALOG (online reservation)
+// ─────────────────────────────────────────────────────────────
+
+// "دسته‌بندی سیستم": PS5, PS4, PC, Xbox, VR …
+model Platform {
+  id        String   @id @default(cuid())
+  name      String   // "پلی‌استیشن ۵"
+  shortName String   // "PS5"
+  icon      String?  // emoji, e.g. "🎮"
+  color     String   @default("#3b82f6")
+  sortOrder Int      @default(0)
+  active    Boolean  @default(true)
+  tariffId  String?  // pricing override; null → settings/default tariff
+  tariff    Tariff?  @relation(fields: [tariffId], references: [id])
+  createdAt DateTime @default(now())
+
+  devices Device[]
+}
+
+model Game {
+  id          String   @id @default(cuid())
+  title       String
+  genre       String?
+  description String?
+  coverImage  String?  // https URL or small data:image/(png|jpeg|webp) URL (≤ 300 KB)
+  maxPlayers  Int?     // null = no game-specific cap
+  sortOrder   Int      @default(0)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  devices      DeviceGame[]
+  reservations Reservation[]
+}
+
+// Which device has which game installed.
+model DeviceGame {
+  deviceId String
+  device   Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  gameId   String
+  game     Game   @relation(fields: [gameId], references: [id], onDelete: Cascade)
+
+  @@id([deviceId, gameId])
+  @@index([gameId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// EXPENSES (real accounting)
+// ─────────────────────────────────────────────────────────────
+
+model Expense {
+  id          String   @id @default(cuid())
+  category    String   // rent | internet | salary | game | utility | other
+  title       String
+  amount      Float
+  description String?
+  paidAt      DateTime @default(now())
+
+  createdById String
+  createdBy   User     @relation(fields: [createdById], references: [id])
+  createdAt   DateTime @default(now())
+
+  @@index([paidAt])
+  @@index([category])
+}
+
+// ─────────────────────────────────────────────────────────────
+// ACTIVITY LOG
+// ─────────────────────────────────────────────────────────────
+
+model ActivityLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id])
+  action     String   // session.start | session.end | tariff.update | ...
+  entityType String?
+  entityId   String?
+  details    String?  // JSON
+
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([entityType, entityId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// BANK CARDS (for کارت‌به‌کارت / transfer payments)
+// ─────────────────────────────────────────────────────────────
+
+model BankCard {
+  id         String   @id @default(cuid())
+  cardNumber String   // 16 digits, stored without separators
+  holderName String
+  bank       String?
+  sortOrder  Int      @default(0)
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+}
+
+// ─────────────────────────────────────────────────────────────
+// SETTINGS (key-value)
+// ─────────────────────────────────────────────────────────────
+
+model Setting {
+  key   String @id
+  value String // JSON-encoded value
+}
