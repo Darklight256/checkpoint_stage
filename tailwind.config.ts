@@ -7,6 +7,7 @@ export default {
     extend: {
       fontFamily: {
         sans: ["Vazirmatn", "system-ui", "sans-serif"],
+        mono: ["Vazirmatn", "system-ui", "sans-serif"],
       },
       colors: {
         bg: {
