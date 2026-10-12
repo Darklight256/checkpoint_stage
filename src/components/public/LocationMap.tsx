@@ -9,7 +9,7 @@ interface Props {
 
 export function LocationMap({ lat, lng, phone, address }: Props) {
   // Neshan web-map embed (Iranian map service — fast & accessible inside Iran).
-  const neshanEmbed = `https://neshan.org/maps/iframe/@${lat},${lng},16z`;
+  const neshanEmbed = "https://neshan.org/maps/iframe/places/d9d9bf01219f008a293c416fe765eecd#c35.703-51.405-21z-0p/35.70336857630835/51.40507550978591";
   const neshanOpen = `https://neshan.org/maps/@${lat},${lng},16z`;
   const baladOpen = `https://balad.ir/location?latitude=${lat}&longitude=${lng}`;
 
@@ -17,11 +17,13 @@ export function LocationMap({ lat, lng, phone, address }: Props) {
     <div className="grid lg:grid-cols-2 gap-6 items-stretch">
       <div className="card overflow-hidden min-h-[300px]">
         <iframe
-          title="موقعیت روی نقشه نشان"
+          title="map-iframe"
           src={neshanEmbed}
+          width="450"
+          height="300"
+          allowFullScreen
           className="w-full h-full min-h-[300px] border-0"
           loading="lazy"
-          referrerPolicy="origin"
         />
       </div>
 
