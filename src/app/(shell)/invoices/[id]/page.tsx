@@ -8,6 +8,7 @@ import { PrintButton } from "@/components/PrintButton";
 import { SendInvoiceSmsButton } from "@/components/SendInvoiceSmsButton";
 import { getSettings } from "@/lib/settings";
 import Link from "next/link";
+import { invoiceRemaining } from "@/lib/invoice-balance";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +28,7 @@ export default async function InvoicePage({
             tariff: true,
             players: { include: { customer: true } },
             orders: { include: { menuItem: true } },
+            reservation: { select: { code: true, depositIsTest: true } },
           },
         },
         payments: {
@@ -46,7 +48,7 @@ export default async function InvoicePage({
   if (!invoice) notFound();
 
   const breakdown = JSON.parse(invoice.itemsJson || "{}");
-  const remaining = Math.max(0, invoice.totalAmount - invoice.paidAmount);
+  const remaining = invoiceRemaining(invoice);
 
   const players = invoice.session.players
     .map((p) => p.customer ? {
@@ -74,6 +76,7 @@ export default async function InvoicePage({
     deviceName: invoice.session.device.name,
     totalAmount: invoice.totalAmount,
     paidAmount: invoice.paidAmount,
+    depositApplied: invoice.depositApplied,
   });
 
   return (
@@ -117,6 +120,7 @@ export default async function InvoicePage({
               <div className="text-fg-muted">تاریخ:</div>
               <div className="font-medium">{toJalaliFriendly(invoice.createdAt)}</div>
             </div>
+            {invoice.session.reservation?.code && <div><div className="text-fg-muted">شماره رزرو:</div><div className="font-medium" dir="ltr">{invoice.session.reservation.code}</div></div>}
             <div>
               <div className="text-fg-muted">دستگاه:</div>
               <div className="font-medium">{invoice.session.device.name}</div>
@@ -170,11 +174,12 @@ export default async function InvoicePage({
               <span className="font-bold text-brand">{formatToman(invoice.totalAmount)}</span>
             </div>
             <div className="flex justify-between text-sm mt-1">
-              <span className="text-fg-muted">پرداخت‌شده:</span>
+              <span className="text-fg-muted">پرداخت حضوری:</span>
               <span className="text-success font-medium">
                 {formatToman(invoice.paidAmount)}
               </span>
             </div>
+            {invoice.depositApplied > 0 && <div className="flex justify-between text-sm mt-1"><span className="text-fg-muted">بیعانه رزرو{invoice.session.reservation?.depositIsTest ? " (آزمایشی)" : ""}:</span><span className="text-success font-medium">{formatToman(invoice.depositApplied)}</span></div>}
             {remaining > 0 && (
               <div className="flex justify-between text-sm mt-1">
                 <span className="text-fg-muted">باقی‌مانده:</span>
@@ -232,7 +237,7 @@ export default async function InvoicePage({
               </div>
               <div className="font-bold text-lg text-success">پرداخت کامل شد</div>
               <div className="text-sm text-fg-muted mt-1">
-                {formatToman(invoice.paidAmount)}
+                {formatToman(invoice.paidAmount + invoice.depositApplied)}
               </div>
             </div>
           ) : (
@@ -249,7 +254,7 @@ export default async function InvoicePage({
           )}
 
           {invoice.status !== "paid" && splitPeople.length > 1 && (
-            <SplitSuggestion total={invoice.totalAmount} people={splitPeople} />
+            <SplitSuggestion total={remaining} people={splitPeople} />
           )}
         </div>
       </div>
@@ -272,8 +277,9 @@ function buildInvoiceSmsTemplate(opts: {
   deviceName: string;
   totalAmount: number;
   paidAmount: number;
+  depositApplied: number;
 }): string {
-  const remaining = Math.max(0, opts.totalAmount - opts.paidAmount);
+  const remaining = Math.max(0, opts.totalAmount - opts.depositApplied - opts.paidAmount);
   const fmt = (n: number) =>
     new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 0 }).format(Math.round(n));
   let body =
@@ -284,8 +290,8 @@ function buildInvoiceSmsTemplate(opts: {
     `مبلغ: ${fmt(opts.totalAmount)} تومان`;
   if (remaining === 0) {
     body += `\nپرداخت کامل شد. ممنون از حضور شما.`;
-  } else if (opts.paidAmount > 0) {
-    body += `\nپرداختی: ${fmt(opts.paidAmount)}\nباقی‌مانده: ${fmt(remaining)}`;
+  } else if (opts.paidAmount + opts.depositApplied > 0) {
+    body += `\nبیعانه: ${fmt(opts.depositApplied)}\nپرداختی حضوری: ${fmt(opts.paidAmount)}\nباقی‌مانده: ${fmt(remaining)}`;
   }
   return body;
 }

@@ -5,9 +5,11 @@ import { requireUser } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 import { calculatePrice, type TimeRule } from "@/lib/pricing";
 import { nextInvoiceCode, withInvoiceCodeRetry } from "@/lib/invoice-code";
+import { invoiceStatus, reservationDepositApplied } from "@/lib/invoice-balance";
 
 interface StartSessionInput {
   deviceId: string;
+  reservationId?: string;
   tariffId?: string;
   numberOfPlayers: number;
   customerIds: string[];
@@ -17,6 +19,13 @@ interface StartSessionInput {
 
 export async function startSession(input: StartSessionInput) {
   const user = await requireUser();
+
+  if (input.reservationId) {
+    const reservation = await prisma.reservation.findUnique({ where: { id: input.reservationId } });
+    if (!reservation || reservation.status !== "started" || reservation.deviceId !== input.deviceId || !reservation.checkedInAt) {
+      throw new Error("INVALID_RESERVATION_SESSION");
+    }
+  }
 
   // Validate device is free
   const device = await prisma.device.findUnique({ where: { id: input.deviceId } });
@@ -39,6 +48,7 @@ export async function startSession(input: StartSessionInput) {
 
   const session = await prisma.session.create({
     data: {
+      reservationId: input.reservationId,
       deviceId: input.deviceId,
       tariffId,
       numberOfPlayers: Math.max(1, input.numberOfPlayers || 1),
@@ -156,6 +166,7 @@ export async function endSession(input: {
       tariff: true,
       pauses: true,
       orders: true,
+      reservation: true,
     },
   });
   if (!session) throw new Error("SESSION_NOT_FOUND");
@@ -219,6 +230,7 @@ export async function endSession(input: {
 
   const menuTotal = session.orders.reduce((acc, o) => acc + o.totalPrice, 0);
   const finalAmount = pricing.total + menuTotal;
+  const depositApplied = reservationDepositApplied(finalAmount, session.reservation);
 
   const invoiceId = await withInvoiceCodeRetry(() => prisma.$transaction(async (tx) => {
     const updated = await tx.session.update({
@@ -269,12 +281,16 @@ export async function endSession(input: {
         code,
         sessionId: updated.id,
         totalAmount: finalAmount,
+        depositApplied,
+        status: invoiceStatus({ totalAmount: finalAmount, depositApplied }, 0),
         customerName: customer?.fullName ?? null,
         customerPhone: customer?.phone ?? null,
         itemsJson: JSON.stringify({
           breakdown: pricing.breakdown,
           menu: session.orders,
           finalAmount,
+          reservationCode: session.reservation?.code ?? null,
+          depositApplied,
         }),
       },
     });

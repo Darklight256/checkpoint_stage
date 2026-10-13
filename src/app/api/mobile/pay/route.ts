@@ -32,10 +32,10 @@ export async function POST(req: Request) {
   }
   if (!invoiceId) return NextResponse.json({ ok: false, error: "invoice_not_found" }, { status: 404 });
 
-  const invoice = await prisma.invoice.findUnique({ where: { id: invoiceId }, select: { id: true, code: true, totalAmount: true, paidAmount: true } });
+  const invoice = await prisma.invoice.findUnique({ where: { id: invoiceId }, select: { id: true, code: true, totalAmount: true, depositApplied: true, paidAmount: true } });
   if (!invoice) return NextResponse.json({ ok: false, error: "invoice_not_found" }, { status: 404 });
 
-  const remaining = Math.max(0, invoice.totalAmount - invoice.paidAmount);
+  const remaining = Math.max(0, invoice.totalAmount - invoice.depositApplied - invoice.paidAmount);
   const method = String(b.method || "cash");
   const amount = b.fullPayment ? remaining : Math.round(Number(b.amount));
   const customerId = typeof b.customerId === "string" && b.customerId ? b.customerId : undefined;

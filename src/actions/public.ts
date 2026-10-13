@@ -5,6 +5,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { startOnlinePayment } from "@/lib/online-payment";
+import { invoiceRemaining } from "@/lib/invoice-balance";
 
 export interface PublicOrder {
   id: string;
@@ -12,6 +13,7 @@ export interface PublicOrder {
   device: string;
   totalAmount: number;
   paidAmount: number;
+  depositApplied: number;
   remaining: number;
   status: string;
   createdAt: string;
@@ -36,13 +38,14 @@ export async function lookupOrder(rawCode: string): Promise<PublicOrder | null> 
   });
   if (!invoice) return null;
 
-  const remaining = Math.max(0, invoice.totalAmount - invoice.paidAmount);
+  const remaining = invoiceRemaining(invoice);
   return {
     id: invoice.id,
     code: invoice.code,
     device: invoice.session.device.name,
     totalAmount: invoice.totalAmount,
     paidAmount: invoice.paidAmount,
+    depositApplied: invoice.depositApplied,
     remaining,
     status: invoice.status,
     createdAt: invoice.createdAt.toISOString(),
@@ -60,7 +63,7 @@ export async function startPublicPayment(
   });
   if (!invoice) return { error: "سفارش یافت نشد" };
 
-  const remaining = Math.max(0, invoice.totalAmount - invoice.paidAmount);
+  const remaining = invoiceRemaining(invoice);
   if (remaining <= 0) return { error: "این سفارش قبلاً تسویه شده است" };
 
   return startOnlinePayment({

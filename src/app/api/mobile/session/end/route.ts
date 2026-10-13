@@ -28,7 +28,7 @@ export async function POST(req: Request) {
   const inv = await prisma.invoice.findUnique({
     where: { id: res.invoiceId },
     select: {
-      id: true, code: true, totalAmount: true, paidAmount: true, status: true,
+      id: true, code: true, totalAmount: true, depositApplied: true, paidAmount: true, status: true,
       session: {
         select: {
           id: true, clientRef: true,
@@ -53,7 +53,8 @@ export async function POST(req: Request) {
       code: inv.code,
       totalAmount: inv.totalAmount,
       paidAmount: inv.paidAmount,
-      remaining: Math.max(0, inv.totalAmount - inv.paidAmount),
+      depositApplied: inv.depositApplied,
+      remaining: Math.max(0, inv.totalAmount - inv.depositApplied - inv.paidAmount),
       status: inv.status,
       deviceName: inv.session.device.name,
     },

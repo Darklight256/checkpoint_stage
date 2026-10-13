@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { recordPayment, generatePaymentLink, chargeCardTerminal } from "@/actions/payments";
 import { sendPaymentLink } from "@/actions/sms";
 import { useRouter } from "next/navigation";
@@ -31,6 +31,7 @@ export function PaymentForm({ invoiceId, remaining, players, cards = [], posEnab
   const [pending, start] = useTransition();
   const [method, setMethod] = useState<Method>("cash");
   const [amount, setAmount] = useState(remaining);
+  useEffect(() => setAmount(remaining), [remaining]);
   const [customerId, setCustomerId] = useState<string>("");
   const [reference, setReference] = useState("");
   const [proofImage, setProofImage] = useState<string | null>(null);

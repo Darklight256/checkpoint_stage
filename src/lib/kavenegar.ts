@@ -155,6 +155,7 @@ export async function sendInvoiceSms(invoiceId: string, message?: string): Promi
     deviceName: invoice.session.device.name,
     totalAmount: invoice.totalAmount,
     paidAmount: invoice.paidAmount,
+    depositApplied: invoice.depositApplied,
     customerName: invoice.customerName ?? "مشتری گرامی",
   });
 
@@ -209,9 +210,10 @@ function buildInvoiceMessage(opts: {
   deviceName: string;
   totalAmount: number;
   paidAmount: number;
+  depositApplied: number;
   customerName: string;
 }): string {
-  const remaining = Math.max(0, opts.totalAmount - opts.paidAmount);
+  const remaining = Math.max(0, opts.totalAmount - opts.depositApplied - opts.paidAmount);
   let body =
     `${opts.shopName}\n` +
     `${opts.customerName} عزیز،\n` +
@@ -220,8 +222,8 @@ function buildInvoiceMessage(opts: {
     `مبلغ: ${formatMoney(opts.totalAmount)} تومان`;
   if (remaining === 0) {
     body += `\nپرداخت کامل شد. ممنون از حضور شما.`;
-  } else if (opts.paidAmount > 0) {
-    body += `\nپرداختی: ${formatMoney(opts.paidAmount)}\nباقی‌مانده: ${formatMoney(remaining)}`;
+  } else if (opts.paidAmount + opts.depositApplied > 0) {
+    body += `\nبیعانه: ${formatMoney(opts.depositApplied)}\nپرداختی حضوری: ${formatMoney(opts.paidAmount)}\nباقی‌مانده: ${formatMoney(remaining)}`;
   }
   return body;
 }

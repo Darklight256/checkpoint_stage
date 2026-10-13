@@ -7,11 +7,13 @@ import { useRouter } from "next/navigation";
 import { formatToman, toPersianDigits } from "@/lib/format";
 import { calculatePrice } from "@/lib/pricing";
 import type { EndPricingContext } from "@/lib/session-pricing";
+import { reservationDepositApplied } from "@/lib/invoice-balance";
 
 interface Props {
   sessionId: string;
   ctx: EndPricingContext;
   menuTotal: number;
+  reservation?: { code: string | null; depositAmount: number; depositStatus: string; depositIsTest: boolean } | null;
   // Where to go after ending. "invoice" → `${redirectBase}/${invoiceId}`,
   // "session" → `${redirectBase}/${sessionId}` (worker collect view).
   redirectKind?: "invoice" | "session";
@@ -23,6 +25,7 @@ export function EndSessionModal({
   sessionId,
   ctx,
   menuTotal,
+  reservation,
   redirectKind = "invoice",
   redirectBase = "/invoices",
   onClose,
@@ -65,6 +68,8 @@ export function EndSessionModal({
   }, [ctx, minutes, discount, pauseIntervals]);
 
   const total = pricing.total + menuTotal;
+  const depositApplied = reservationDepositApplied(total, reservation);
+  const remaining = Math.max(0, total - depositApplied);
 
   function submit() {
     setError(null);
@@ -150,9 +155,16 @@ export function EndSessionModal({
               <span className="tabular-nums">{formatToman(menuTotal, { unit: false })}</span>
             </div>
           )}
+          {reservation?.code && <div className="flex justify-between text-fg-muted"><span>شماره رزرو</span><span dir="ltr">{reservation.code}</span></div>}
+          {reservation && depositApplied > 0 && (
+            <>
+              <div className="border-t border-border pt-2 mt-1 flex justify-between"><span>هزینه نهایی</span><span>{formatToman(total)}</span></div>
+              <div className="flex justify-between text-success"><span>بیعانه پرداخت‌شده{reservation.depositIsTest ? " (آزمایشی)" : ""}</span><span>− {formatToman(depositApplied)}</span></div>
+            </>
+          )}
           <div className="border-t border-border pt-2 mt-1 flex justify-between text-base">
             <span className="font-semibold">قابل دریافت:</span>
-            <span className="font-bold text-brand">{formatToman(total)}</span>
+            <span className="font-bold text-brand">{formatToman(remaining)}</span>
           </div>
         </div>
 

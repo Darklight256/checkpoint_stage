@@ -204,6 +204,8 @@ model Tariff {
 
 model Session {
   id              String    @id @default(cuid())
+  reservationId   String?   @unique
+  reservation     Reservation? @relation(fields: [reservationId], references: [id])
   deviceId        String
   device          Device    @relation(fields: [deviceId], references: [id])
   tariffId        String
@@ -318,6 +320,7 @@ model Invoice {
   session     Session @relation(fields: [sessionId], references: [id])
 
   totalAmount Float
+  depositApplied Float @default(0) // reservation deposit credited to this invoice, separate from venue payments
   paidAmount  Float   @default(0)
   status      String  @default("unpaid") // unpaid | partial | paid | refunded
 
@@ -418,6 +421,7 @@ model Reservation {
 
   slots    ReservationSlot[]
   payments ReservationPayment[]
+  session  Session?
 
   @@index([customerId, scheduledFor])
   @@index([deviceId, scheduledFor])

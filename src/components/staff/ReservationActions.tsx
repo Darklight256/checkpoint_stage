@@ -211,6 +211,7 @@ function CheckInDialog({
           <p className="text-sm text-fg-muted">
             ✓ ورود مشتری ثبت شد و سشن روی «{row.device.name}» شروع شد.
           </p>
+          {row.code && <p className="text-sm">شماره رزرو: <span dir="ltr" className="font-semibold">{row.code}</span></p>}
           <div className="flex gap-2">
             <button className="btn-secondary flex-1" onClick={close}>بستن</button>
             <Link href={`${sessionBasePath}/${sessionId}`} className="btn-primary flex-[2]">
@@ -225,6 +226,7 @@ function CheckInDialog({
   return (
     <Modal open onClose={onClose} title="ورود مشتری" description={summary(row)} size="sm">
       <div className="space-y-3">
+        {row.code && <div className="rounded-xl bg-bg-subtle px-3 py-2 text-sm font-semibold">شماره رزرو: <span dir="ltr">{row.code}</span></div>}
         {row.status === "no_show" && (
           <div className="bg-warning/10 text-warning rounded-xl px-3 py-2 text-sm">
             این رزرو «عدم حضور» ثبت شده بود؛ با ثبت ورود، بازگردانده می‌شود.
@@ -241,9 +243,11 @@ function CheckInDialog({
         </label>
         {applies && (
           <p className="text-sm text-fg-muted">
-            {row.depositIsTest
-              ? "بیعانه‌ی این رزرو آزمایشی است و به کیف پول منتقل نمی‌شود."
-              : `بیعانه (${formatToman(row.depositAmount)}) به کیف پول مشتری منتقل می‌شود.`}
+            {withSession
+              ? `بیعانه ${formatToman(row.depositAmount)} هنگام پایان سشن از مبلغ قابل دریافت کسر می‌شود${row.depositIsTest ? " (پرداخت آزمایشی)" : ""}.`
+              : row.depositIsTest
+                ? "بیعانه‌ی این رزرو آزمایشی است و به کیف پول منتقل نمی‌شود."
+                : `بیعانه (${formatToman(row.depositAmount)}) به کیف پول مشتری منتقل می‌شود.`}
           </p>
         )}
         <ErrorBox error={error} />

@@ -7,6 +7,7 @@ import { calculateSplit } from "@/lib/pricing";
 import { startOnlinePayment } from "@/lib/online-payment";
 import { getSettings } from "@/lib/settings";
 import { pcposSale } from "@/lib/pcpos";
+import { invoiceRemaining, invoiceStatus } from "@/lib/invoice-balance";
 
 // A receipt screenshot (base64 data URL) — cap so it can't bloat the DB row.
 const MAX_PROOF_IMAGE_CHARS = 1_400_000;
@@ -23,6 +24,9 @@ export async function recordPayment(input: {
   const user = await requireUser();
   const invoice = await prisma.invoice.findUnique({ where: { id: input.invoiceId } });
   if (!invoice) throw new Error("INVOICE_NOT_FOUND");
+  if (!Number.isFinite(input.amount) || input.amount <= 0 || input.amount > invoiceRemaining(invoice)) {
+    throw new Error("INVALID_PAYMENT_AMOUNT");
+  }
 
   let proofImage =
     typeof input.proofImage === "string" && input.proofImage.startsWith("data:") ? input.proofImage : null;
@@ -61,7 +65,7 @@ export async function recordPayment(input: {
     _sum: { amount: true },
   });
   const paid = totalPaid._sum.amount ?? 0;
-  const status = paid >= invoice.totalAmount ? "paid" : paid > 0 ? "partial" : "unpaid";
+  const status = invoiceStatus(invoice, paid);
   await prisma.invoice.update({
     where: { id: invoice.id },
     data: { paidAmount: paid, status },
@@ -92,6 +96,7 @@ export async function chargeCardTerminal(input: {
 
   const amount = Math.round(Number(input.amount));
   if (!Number.isFinite(amount) || amount <= 0) return { ok: false, error: "مبلغ نامعتبر است" };
+  if (amount > invoiceRemaining(invoice)) return { ok: false, error: "مبلغ از مانده فاکتور بیشتر است" };
 
   const sale = await pcposSale({
     creds: {
@@ -123,7 +128,7 @@ export async function chargeCardTerminal(input: {
     _sum: { amount: true },
   });
   const paid = totalPaid._sum.amount ?? 0;
-  const status = paid >= invoice.totalAmount ? "paid" : paid > 0 ? "partial" : "unpaid";
+  const status = invoiceStatus(invoice, paid);
   await prisma.invoice.update({ where: { id: invoice.id }, data: { paidAmount: paid, status } });
 
   revalidatePath(`/invoices/${invoice.id}`);

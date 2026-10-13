@@ -90,7 +90,7 @@ export async function checkInReservation(
   const g = await guard("user");
   if (!g.ok) return g;
   const withSession = opts.startSession !== false;
-  const claimed = await claimCheckIn(g.user.id, id, { requireFreeDevice: withSession });
+  const claimed = await claimCheckIn(g.user.id, id, { requireFreeDevice: withSession, creditToWallet: !withSession });
   if (!claimed.ok) return claimed;
   const claim = claimed.claim;
   if (!withSession) {
@@ -102,6 +102,7 @@ export async function checkInReservation(
   let sessionId: string;
   try {
     const s = await startSession({
+      reservationId: claim.id,
       deviceId: claim.deviceId,
       tariffId: tariff?.id,
       numberOfPlayers: claim.numberOfPlayers,

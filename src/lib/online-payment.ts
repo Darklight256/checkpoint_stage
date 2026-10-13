@@ -5,6 +5,7 @@ import { prisma } from "./prisma";
 import { getSettings } from "./settings";
 import { dayaCreate } from "./daya";
 import { zibalRequest } from "./zibal";
+import { invoiceStatus } from "./invoice-balance";
 
 export function dayaKey(settingsKey: string): string {
   return process.env.DAYA_PAY_KEY || settingsKey || "";
@@ -27,9 +28,12 @@ export async function startOnlinePayment(input: StartInput): Promise<{ url?: str
 
   const invoice = await prisma.invoice.findUnique({
     where: { id: input.invoiceId },
-    select: { code: true, sessionId: true, customerPhone: true },
+    select: { code: true, sessionId: true, customerPhone: true, totalAmount: true, depositApplied: true, paidAmount: true },
   });
   if (!invoice) return { error: "فاکتور یافت نشد" };
+  if (!Number.isFinite(input.amountToman) || input.amountToman <= 0 || input.amountToman > invoice.totalAmount - invoice.depositApplied - invoice.paidAmount) {
+    return { error: "مبلغ از مانده فاکتور بیشتر است" };
+  }
 
   const siteUrl = settings.siteUrl.replace(/\/$/, "");
   const description = `پرداخت فاکتور ${invoice.code} — ${settings.shopName}`;
@@ -129,7 +133,7 @@ export async function settleOnlinePayment(
       _sum: { amount: true },
     });
     const paid = agg._sum.amount ?? 0;
-    const status = paid >= payment.invoice!.totalAmount ? "paid" : paid > 0 ? "partial" : "unpaid";
+    const status = invoiceStatus(payment.invoice!, paid);
     await tx.invoice.update({
       where: { id: payment.invoiceId! },
       data: { paidAmount: paid, status },

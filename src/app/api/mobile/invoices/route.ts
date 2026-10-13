@@ -23,7 +23,7 @@ export async function GET(req: Request) {
     orderBy: { createdAt: "desc" },
     take: 60,
     select: {
-      id: true, code: true, totalAmount: true, paidAmount: true, status: true, createdAt: true,
+      id: true, code: true, totalAmount: true, depositApplied: true, paidAmount: true, status: true, createdAt: true,
       customerName: true,
       session: { select: { id: true, clientRef: true, device: { select: { name: true, label: true, color: true } } } },
     },

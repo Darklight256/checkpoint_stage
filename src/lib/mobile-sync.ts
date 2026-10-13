@@ -5,6 +5,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { priceSession } from "./session-pricing";
 import { nextInvoiceCode, withInvoiceCodeRetry } from "./invoice-code";
+import { invoiceStatus, reservationDepositApplied } from "./invoice-balance";
 
 type Json = Record<string, unknown>;
 
@@ -34,7 +35,7 @@ function sanitizeManualMinutes(raw: unknown): number | null {
   return Number.isFinite(n) && n >= 0 ? Math.round(n) : null;
 }
 
-const sessionInclude = { device: true, tariff: true, pauses: true, orders: true, invoice: true, players: true } as const;
+const sessionInclude = { device: true, tariff: true, pauses: true, orders: true, invoice: true, players: true, reservation: true } as const;
 
 // ── session_start ──
 export async function applySessionStart(userId: string, a: Json) {
@@ -162,6 +163,7 @@ export async function applySessionEnd(userId: string, a: Json) {
     const menuTotal = sess.orders.reduce((s, o) => s + o.totalPrice, 0);
     const finalAmount = pricing.total + menuTotal;
     if (!Number.isFinite(finalAmount)) throw new Error("INVALID_AMOUNT");
+    const depositApplied = reservationDepositApplied(finalAmount, sess.reservation);
 
     const openPause = sess.pauses.find((p) => !p.resumedAt);
 
@@ -184,9 +186,10 @@ export async function applySessionEnd(userId: string, a: Json) {
         const code = await nextInvoiceCode();
         const inv = await tx.invoice.create({
           data: {
-            code, sessionId: sess.id, totalAmount: finalAmount,
+            code, sessionId: sess.id, totalAmount: finalAmount, depositApplied,
+            status: invoiceStatus({ totalAmount: finalAmount, depositApplied }, 0),
             customerName: null, customerPhone: null,
-            itemsJson: JSON.stringify({ breakdown: pricing.breakdown, finalAmount, offline: true }),
+            itemsJson: JSON.stringify({ breakdown: pricing.breakdown, finalAmount, depositApplied, reservationCode: sess.reservation?.code ?? null, offline: true }),
           },
         });
         return inv.id;
@@ -229,13 +232,14 @@ export async function recordMobilePayment(userId: string, invoiceId: string, p: 
 
   // "Paid in full" (e.g. cash): the worker can't know the server-computed total
   // offline, so they just flag it paid and the server fills in the real remaining.
-  const remaining = Math.max(0, invoice.totalAmount - invoice.paidAmount);
+  const remaining = Math.max(0, invoice.totalAmount - invoice.depositApplied - invoice.paidAmount);
   const amount = p.fullPayment ? remaining : Math.round(Number(p.amount));
   if (!Number.isFinite(amount) || amount <= 0) {
     // Already settled (nothing left to pay) → idempotent no-op.
     if (p.fullPayment) return;
     throw new Error("INVALID_AMOUNT");
   }
+  if (amount > remaining) throw new Error("INVALID_AMOUNT");
 
   const method = String(p.method || "cash"); // cash | transfer | card | online | wallet
   const customerId = typeof p.customerId === "string" && p.customerId ? p.customerId : null;
@@ -273,7 +277,7 @@ export async function recordMobilePayment(userId: string, invoiceId: string, p: 
       });
       const agg = await tx.payment.aggregate({ where: { invoiceId: invoice.id, status: "completed" }, _sum: { amount: true } });
       const paid = agg._sum.amount ?? 0;
-      const status = paid >= invoice.totalAmount ? "paid" : paid > 0 ? "partial" : "unpaid";
+      const status = invoiceStatus(invoice, paid);
       await tx.invoice.update({ where: { id: invoice.id }, data: { paidAmount: paid, status } });
     });
   } catch (e) {

@@ -102,7 +102,7 @@ export default async function WorkerInvoices(props: {
       ) : (
         <div className="space-y-2">
           {invoices.map((inv) => {
-            const remaining = Math.max(0, inv.totalAmount - inv.paidAmount);
+            const remaining = Math.max(0, inv.totalAmount - inv.depositApplied - inv.paidAmount);
             return (
               <Link
                 key={inv.id}
@@ -129,8 +129,9 @@ export default async function WorkerInvoices(props: {
                 </div>
                 <div className="text-left shrink-0">
                   <div className="tabular-nums font-bold text-sm">
-                    {formatToman(inv.totalAmount, { unit: false })}
+                    {formatToman(remaining, { unit: false })}
                   </div>
+                  <div className="text-[10px] text-fg-muted">قابل دریافت</div>
                   <span className={`${STATUS_BADGE[inv.status] ?? "badge-muted"} mt-1 inline-block`}>
                     {STATUS_LABEL[inv.status] ?? inv.status}
                   </span>

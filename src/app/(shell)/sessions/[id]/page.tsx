@@ -26,6 +26,7 @@ export default async function SessionPage({
       players: { include: { customer: true } },
       orders: { include: { menuItem: true } },
       invoice: true,
+      reservation: { select: { code: true, depositAmount: true, depositStatus: true, depositIsTest: true } },
     },
   });
   if (!session) notFound();
@@ -87,6 +88,7 @@ export default async function SessionPage({
             sessionId={session.id}
             ctx={endCtx}
             menuTotal={menuTotal}
+            reservation={session.reservation?.depositStatus === "applied" ? session.reservation : null}
           />
           <CancelSessionButton id={session.id} />
         </div>

@@ -8,6 +8,7 @@ interface Props {
   sessionId: string;
   ctx: EndPricingContext;
   menuTotal: number;
+  reservation?: { code: string | null; depositAmount: number; depositStatus: string; depositIsTest: boolean } | null;
   redirectKind?: "invoice" | "session";
   redirectBase?: string;
   label?: string;
@@ -18,6 +19,7 @@ export function EndSessionButton({
   sessionId,
   ctx,
   menuTotal,
+  reservation,
   redirectKind,
   redirectBase,
   label = "پایان سشن",
@@ -34,6 +36,7 @@ export function EndSessionButton({
           sessionId={sessionId}
           ctx={ctx}
           menuTotal={menuTotal}
+          reservation={reservation}
           redirectKind={redirectKind}
           redirectBase={redirectBase}
           onClose={() => setOpen(false)}

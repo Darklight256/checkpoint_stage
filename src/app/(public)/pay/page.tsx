@@ -86,6 +86,7 @@ export default async function PayPage(props: {
 
           <div className="bg-bg-subtle rounded-xl p-4 space-y-2">
             <Row label="مبلغ کل" value={formatToman(order.totalAmount)} />
+            {order.depositApplied > 0 && <Row label="بیعانه رزرو" value={formatToman(order.depositApplied)} success />}
             {order.paidAmount > 0 && <Row label="پرداخت‌شده" value={formatToman(order.paidAmount)} success />}
             <div className="border-t border-border pt-2">
               <Row

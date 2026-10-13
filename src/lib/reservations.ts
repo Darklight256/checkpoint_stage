@@ -956,12 +956,13 @@ export interface CheckInClaim {
   restoredSlots: Date[]; // hours a no-show undo took back (revert releases them again)
 }
 
-// Claims the reservation (→ started, deposit → applied, wallet credit once).
+// Claims the reservation (→ started, deposit → applied). Without a linked session,
+// a real deposit is transferred to the wallet; with a session it settles its invoice.
 // Window: confirmed/pending from start − 60 min to end; no_show until end + 24 h (undo).
 export async function claimCheckIn(
   actorId: string,
   id: string,
-  opts: { requireFreeDevice: boolean },
+  opts: { requireFreeDevice: boolean; creditToWallet?: boolean },
   now: Date = new Date(),
 ): Promise<{ ok: true; claim: CheckInClaim } | Fail> {
   const r = await prisma.reservation.findUnique({
@@ -986,7 +987,7 @@ export async function claimCheckIn(
   }
 
   const applies = r.depositStatus === "paid" || r.depositStatus === "forfeited";
-  const credited = applies && !r.depositIsTest && r.depositAmount > 0 && r.customerId ? r.depositAmount : 0;
+  const credited = opts.creditToWallet !== false && applies && !r.depositIsTest && r.depositAmount > 0 && r.customerId ? r.depositAmount : 0;
   // Undoing a no-show takes back the remaining hours markNoShow released.
   const remaining = r.status === "no_show" ? slotStartsOf(r).filter((d) => d.getTime() + HOUR_MS > t) : [];
   let res: { ok: true; restored: Date[] } | Fail;

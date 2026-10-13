@@ -12,6 +12,7 @@ import { SendInvoiceSmsButton } from "@/components/SendInvoiceSmsButton";
 import { formatToman } from "@/lib/format";
 import { toJalaliTime } from "@/lib/jalali";
 import { getSettings } from "@/lib/settings";
+import { invoiceRemaining } from "@/lib/invoice-balance";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +27,7 @@ export default async function WorkerSession({ params }: { params: Promise<{ id: 
       players: { include: { customer: true } },
       orders: { include: { menuItem: true } },
       invoice: { include: { payments: { where: { status: "completed" }, orderBy: { paidAt: "desc" } } } },
+      reservation: { select: { code: true, depositAmount: true, depositStatus: true, depositIsTest: true } },
     },
   });
   if (!session) notFound();
@@ -40,7 +42,7 @@ export default async function WorkerSession({ params }: { params: Promise<{ id: 
       select: { id: true, cardNumber: true, holderName: true, bank: true },
     });
     const inv = session.invoice;
-    const remaining = Math.max(0, inv.totalAmount - inv.paidAmount);
+    const remaining = invoiceRemaining(inv);
     const players = session.players
       .map((p) =>
         p.customer
@@ -49,7 +51,7 @@ export default async function WorkerSession({ params }: { params: Promise<{ id: 
       )
       .filter((x): x is NonNullable<typeof x> => Boolean(x));
     const customerPhone = inv.customerPhone ?? players.find((p) => p.phone)?.phone ?? null;
-    const smsMsg = `${settings.shopName}\nفاکتور ${inv.code}\nمبلغ: ${formatToman(inv.totalAmount)}${
+    const smsMsg = `${settings.shopName}\nفاکتور ${inv.code}\nمبلغ: ${formatToman(inv.totalAmount)}${inv.depositApplied > 0 ? `\nبیعانه رزرو: ${formatToman(inv.depositApplied)}` : ""}\nقابل پرداخت: ${formatToman(remaining)}${
       remaining === 0 ? "\nپرداخت شد. ممنون از حضور شما." : ""
     }`;
 
@@ -68,11 +70,12 @@ export default async function WorkerSession({ params }: { params: Promise<{ id: 
           ) : (
             <div className="text-fg-muted text-sm">فاکتور {inv.code}</div>
           )}
-          <div className="text-3xl font-bold text-brand mt-2">{formatToman(inv.totalAmount, { unit: false })}</div>
-          <div className="text-xs text-fg-muted">تومان — {session.device.name}</div>
-          {remaining > 0 && inv.paidAmount > 0 && (
-            <div className="text-sm text-danger mt-1">باقی‌مانده: {formatToman(remaining)}</div>
-          )}
+          {session.reservation?.code && <div className="text-sm mt-1">شماره رزرو: <span dir="ltr">{session.reservation.code}</span></div>}
+          <div className="mt-3 text-sm">هزینه نهایی: {formatToman(inv.totalAmount)}</div>
+          {inv.depositApplied > 0 && <div className="text-sm text-success">بیعانه پرداخت‌شده{session.reservation?.depositIsTest ? " (آزمایشی)" : ""}: − {formatToman(inv.depositApplied)}</div>}
+          {inv.paidAmount > 0 && <div className="text-sm text-success">پرداخت حضوری: − {formatToman(inv.paidAmount)}</div>}
+          <div className="text-3xl font-bold text-brand mt-2">{formatToman(remaining, { unit: false })}</div>
+          <div className="text-xs text-fg-muted">تومان قابل دریافت — {session.device.name}</div>
         </div>
 
         {inv.status !== "paid" && (
@@ -121,6 +124,15 @@ export default async function WorkerSession({ params }: { params: Promise<{ id: 
           <div className="text-xs text-fg-muted">شروع: {toJalaliTime(session.startedAt)}</div>
         </div>
       </div>
+
+      {session.reservation && (
+        <div className="card p-4 text-sm space-y-1">
+          {session.reservation.code && <div>شماره رزرو: <span dir="ltr" className="font-semibold">{session.reservation.code}</span></div>}
+          {session.reservation.depositStatus === "applied" && session.reservation.depositAmount > 0 && (
+            <div className="text-success">بیعانه پرداخت‌شده{session.reservation.depositIsTest ? " (آزمایشی)" : ""}: {formatToman(session.reservation.depositAmount)} — از فاکتور پایان سشن کسر می‌شود.</div>
+          )}
+        </div>
+      )}
 
       <div className="card p-5">
         <div className="grid grid-cols-2 gap-4">
@@ -189,6 +201,7 @@ export default async function WorkerSession({ params }: { params: Promise<{ id: 
         sessionId={session.id}
         ctx={endCtx}
         menuTotal={menuTotal}
+        reservation={session.reservation?.depositStatus === "applied" ? session.reservation : null}
         redirectKind="session"
         redirectBase="/worker/sessions"
         label="پایان و دریافت وجه"
