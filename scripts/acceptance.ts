@@ -1415,6 +1415,20 @@ async function main() {
   check(
     "cashbook controls, negative carry, fractional toman, duplicate, column drift, isolation and roles",
   );
+  const legacyQuery = { section: "archive", book: "database" };
+  await assert.rejects(view(db, worker, legacyQuery));
+  await assert.rejects(view(db, member, legacyQuery));
+  const legacyTotals = (await view(db, manager, legacyQuery)) as any;
+  assert.ok(legacyTotals.other.some((x: any) => x.session === oldSession.id));
+  assert.equal(
+    legacyTotals.count,
+    legacyTotals.verified +
+      legacyTotals.unpaid.length +
+      legacyTotals.other.length,
+  );
+  check(
+    "manager-only database reconciliation, distinct from spreadsheet and journal totals",
+  );
   const entries = await db.journalEntry.findMany({ include: { lines: true } });
   for (const e of entries)
     assert.equal(

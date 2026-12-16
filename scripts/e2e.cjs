@@ -145,6 +145,13 @@ async function start() {
       console.log(
         "PASS cashbook tab, month drilldown, fractions and 360px RTL",
       );
+      await page
+        .getByRole("button", { name: "تطبیق نرم‌افزار", exact: true })
+        .click();
+      await page.getByText("تطبیق فاکتورهای بدون سند فروش نسخه دوم").waitFor();
+      await page.getByText("فاکتورهای باز", { exact: false }).first().waitFor();
+      await fit();
+      console.log("PASS manager invoice reconciliation at 360px");
       const file =
         "data:application/octet-stream;base64," +
         require("fs")

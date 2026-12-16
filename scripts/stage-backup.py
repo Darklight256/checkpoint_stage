@@ -23,7 +23,9 @@ with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
     with copy:
         for name in ["MobileToken","CustomerSession","OtpCode"]:
             copy.execute('DELETE FROM "'+name+'"')
-        copy.execute("DELETE FROM Setting WHERE lower(key) LIKE '%key%' OR lower(key) LIKE '%password%' OR lower(key) LIKE '%merchant%' OR lower(key) LIKE '%secret%'")
+        copy.execute("DELETE FROM Setting WHERE lower(key) LIKE '%key%' OR lower(key) LIKE '%password%' OR lower(key) LIKE '%merchant%' OR lower(key) LIKE '%secret%' OR lower(key) LIKE '%token%' OR lower(key) LIKE 'pcpos%' OR lower(key) LIKE 'kavenegar%' OR lower(key) IN ('enamadcode','siteurl')")
+        # No usable transfer destination or bank identifier on the sandbox copy.
+        copy.execute("UPDATE BankCard SET active=0, cardNumber='************'||substr(cardNumber,-4), holderName='غیرفعال'")
         for key,value in [('paymentProvider','"none"'),('reservationPaymentProvider','"none"'),('pcposEnabled','false'),('zibalEnabled','false')]:
             copy.execute("INSERT OR REPLACE INTO Setting(key,value) VALUES(?,?)",(key,value))
         for (uid,) in copy.execute("SELECT id FROM User").fetchall():

@@ -255,3 +255,49 @@ PASS Android bundled web assets in Chromium: login, 5 stations, 4 tabs, wallet, 
 PASS offline sale + receipt + encrypted IndexedDB restart + reconnect twice
 PASS HTTP offline expense approval, reimbursement and consented split tender replay
 70 balanced journal entries after E2E
+
+Offline export and manager reconciliation — synthetic fixtures
+
+> gamenet-management@0.1.0 typecheck
+> tsc --noEmit && tsc --noEmit -p mobile
+
+
+> gamenet-management@0.1.0 lint
+> eslint src mobile/src --ext .ts,.tsx
+
+PASS multi-format export, credential isolation, duplicate destination, traversal and JSON mismatch
+PASS T01
+PASS T02
+PASS T04
+PASS T03
+PASS T05
+PASS T06
+PASS T07
+PASS T08
+PASS T11
+PASS T09
+PASS T10
+PASS T12 server replay
+PASS T13
+PASS T14
+PASS T15
+PASS T16
+PASS manager-only database reconciliation, distinct from spreadsheet and journal totals
+65 balanced journal entries
+ALL RESERVATION CHECKS PASSED
+✅ ALL CHECKS PASSED
+Restore byte comparison passed. QA database: <test-dir>/qa.db
+   ▲ Next.js 15.5.31
+Browserslist: browsers data (caniuse-lite) is 8 months old. Please run:
+ ✓ Compiled successfully in 7.4s
+ ✓ Generating static pages (6/6)
+PASS manager archive filters and narrow RTL
+PASS cashbook tab, month drilldown, fractions and 360px RTL
+PASS manager invoice reconciliation at 360px
+PASS RTL /admin/center 1366
+PASS RTL /worker/wallet 360
+PASS RTL /account/club 360
+PASS Android bundled web assets in Chromium: login, 5 stations, 4 tabs, wallet, expense revision, RTL, reload
+PASS offline sale + receipt + encrypted IndexedDB restart + reconnect twice
+PASS HTTP offline expense approval, reimbursement and consented split tender replay
+70 balanced journal entries after E2E

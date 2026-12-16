@@ -260,10 +260,17 @@ export async function archiveView(db: DB, a: Actor, id: unknown, cash = false) {
       .map((c) => phoneKey(c.phone || ""))
       .filter(Boolean),
   );
+  const matched = snapshot.visits.flatMap((v) =>
+    v.rows.filter((r) => r.phone && numbers.has(r.phone)),
+  );
   return {
     versions,
     selected,
-    summary: snapshot.summary,
+    summary: {
+      ...snapshot.summary,
+      matchedPhones: new Set(matched.map((x) => x.phone)).size,
+      matchedRows: matched.length,
+    },
     other: snapshot.other,
     visits: snapshot.visits.map((v) => ({
       ...v,
@@ -281,7 +288,10 @@ export async function archiveView(db: DB, a: Actor, id: unknown, cash = false) {
           raw,
           paid: r.paid,
           due: r.due,
-          issues: r.issues,
+          issues:
+            r.phone && numbers.has(r.phone)
+              ? [...r.issues, "شماره مشابه در نرم‌افزار"]
+              : r.issues,
           match: !!r.phone && numbers.has(r.phone),
         };
       }),

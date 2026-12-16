@@ -18,6 +18,7 @@ export default async function CustomerDetail({
   const customer = await prisma.customer.findUnique({
     where: { id },
     include: {
+      _count: { select: { sessionPlayers: { where: { session: { status: "ended" } } } } },
       sessionPlayers: {
         include: {
           session: {
@@ -70,8 +71,10 @@ export default async function CustomerDetail({
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Stat label="تعداد سشن" value={String(customer.totalSessions)} />
-        <Stat label="مجموع خرید" value={formatToman(customer.totalSpent, { unit: false })} unit="تومان" />
+        <Stat label="بازی‌های پایان‌یافته" value={customer._count.sessionPlayers.toLocaleString("fa-IR")} />
+        {!customer.totalSpent && customer._count.sessionPlayers > customer.totalSessions
+          ? <Stat label="خرید ثبت‌شده" value="سهم نامشخص" />
+          : <Stat label="خرید ثبت‌شده" value={formatToman(customer.totalSpent, { unit: false })} unit="تومان" />}
         <Stat label="کیف پول" value={formatToman(customer.walletBalance, { unit: false })} unit="تومان" accent={customer.walletBalance > 0 ? "success" : "muted"} />
         <Stat label="عضویت از" value={toJalaliDateTime(customer.createdAt).split(" ")[0]} />
       </div>

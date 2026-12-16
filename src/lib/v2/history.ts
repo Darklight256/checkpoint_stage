@@ -1,4 +1,4 @@
-import { DB } from "./core";
+import { DB, Actor, role } from "./core";
 
 // Closed, fully evidenced legacy bills only. Never infer payment from a status alone.
 export function settledLegacy(i: {
@@ -43,6 +43,9 @@ export async function reconciliation(db: DB, span: { gte: Date; lt: Date }) {
         select: {
           status: true,
           reservation: { select: { depositIsTest: true } },
+          startedAt: true,
+          numberOfPlayers: true,
+          _count: { select: { players: true } },
         },
       },
       payments: { select: { status: true, amount: true } },
@@ -76,6 +79,13 @@ export async function reconciliation(db: DB, span: { gte: Date; lt: Date }) {
       at: i.createdAt,
       session: i.sessionId,
       amount: i.totalAmount,
+      start: i.session.startedAt,
+      playerCount: i.session._count.players,
+      expected: i.session.numberOfPlayers,
+      open:
+        ["unpaid", "partial"].includes(i.status) &&
+        !i.session.reservation?.depositIsTest,
+      remaining: Math.max(0, i.totalAmount - i.paidAmount - i.depositApplied),
       verified:
         i.session.status === "ended" &&
         !i.session.reservation?.depositIsTest &&
@@ -95,5 +105,34 @@ export async function reconciliation(db: DB, span: { gte: Date; lt: Date }) {
     revenue: total(bills),
     expenses: total(costs),
     review: [...bills, ...costs].filter((r) => !r.verified).length,
+  };
+}
+
+// Read only. An unpaid invoice is not proof of a debt by a specific player.
+export async function databaseReview(db: DB, a: Actor) {
+  role(a, "manager");
+  const report = await reconciliation(db, {
+    gte: new Date(0),
+    lt: new Date("9999-12-31"),
+  });
+  const verified = report.bills.filter((x) => x.verified);
+  const unpaid = report.bills.filter((x) => x.open);
+  const mismatched = report.bills.filter((x) => x.playerCount !== x.expected);
+  const starts = report.bills
+    .map((x) => x.start)
+    .sort((a, b) => a.getTime() - b.getTime());
+  return {
+    count: report.bills.length,
+    verified: verified.length,
+    paid: report.revenue,
+    unpaid,
+    remaining: unpaid.reduce((s, x) => s + x.remaining, 0),
+    other: report.bills.filter((x) => !x.open && !x.verified),
+    mismatched,
+    start: starts[0],
+    end: starts.at(-1),
+    expenses: report.costs.length,
+    customers: await db.customer.count(),
+    stations: await db.device.count({ where: { active: true } }),
   };
 }

@@ -65,6 +65,12 @@ function Overview({ summary: s }: { summary: Row }) {
           "کنسول ثبت‌شده": fa(s.consoles),
           "نصب بازی روی کنسول": fa(s.installations),
           پیشنهاد: fa(s.suggestions),
+          ...(s.matchedPhones != null
+            ? {
+                "شماره مشترک با نرم‌افزار": fa(s.matchedPhones),
+                "ردیف با شماره مشترک": fa(s.matchedRows),
+              }
+            : {}),
         }}
       />
       <div className="grid gap-3 md:grid-cols-2">
@@ -112,11 +118,15 @@ export function Archive() {
   return (
     <div className="space-y-4">
       <Tabs
-        names={["بازی‌ها", "دفتر دریافت و پرداخت"]}
+        names={["بازی‌ها", "دفتر دریافت و پرداخت", "تطبیق نرم‌افزار"]}
         active={active}
         set={set}
       />
-      <Records key={active} cash={active !== "بازی‌ها"} />
+      {active === "تطبیق نرم‌افزار" ? (
+        <DatabaseReview />
+      ) : (
+        <Records key={active} cash={active !== "بازی‌ها"} />
+      )}
     </div>
   );
 }
@@ -365,7 +375,6 @@ function Records({ cash }: { cash: boolean }) {
                       </b>{" "}
                       • {r.raw[1] || "بدون نام"} •{" "}
                       {r.paid == null ? "نامشخص" : money(r.paid)}{" "}
-                      {r.match && "• شماره مشابه در پایگاه"}
                     </>
                   )}
                   <span className="block text-xs text-warning">
@@ -395,5 +404,71 @@ function Records({ cash }: { cash: boolean }) {
         </Box>
       )}
     </div>
+  );
+}
+
+function DatabaseReview() {
+  const { v, status } = useApi(false, "section=archive&book=database");
+  if (!v) return status;
+  return (
+    <>
+      <Box title="تطبیق فاکتورهای بدون سند فروش نسخه دوم">
+        {status}
+        {v.start && (
+          <p>
+            بازه شروع بازی‌ها از {date(v.start)} تا {date(v.end)}
+          </p>
+        )}
+        <Stats
+          items={{
+            "مشتریان نرم‌افزار": fa(v.customers),
+            "دستگاه فعال": fa(v.stations),
+            فاکتور: fa(v.count),
+            "تسویه با پرداخت منطبق": fa(v.verified),
+            "مبلغ تسویه‌شده": money(v.paid),
+            "مانده فاکتورهای باز": money(v.remaining),
+            "هزینه فاقد سند متناظر": fa(v.expenses),
+            "اختلاف تعداد بازیکن": fa(v.mismatched.length),
+          }}
+        />
+        <p>
+          مانده باز از وضعیت فاکتور و مبالغ ثبت‌شده در نرم‌افزار به دست می‌آید.
+          این مبلغ به بازیکنان نسبت داده نشده است. سوابق برگه‌ها جدا هستند.
+        </p>
+      </Box>
+      {["unpaid", "mismatched", "other"].map((k, i) => (
+        <Box
+          key={k}
+          title={
+            [
+              "فاکتورهای باز",
+              "تفاوت تعداد بازیکنان و افراد ثبت‌شده",
+              "سایر موارد بررسی",
+            ][i] +
+            " • " +
+            fa(v[k].length)
+          }
+        >
+          {v[k].length === 0 ? (
+            <Empty />
+          ) : (
+            <div className="max-h-96 overflow-auto">
+              {v[k].map((r: Row) => (
+                <a
+                  className="block border-b border-border py-3"
+                  key={r.id}
+                  href={"/sessions/" + encodeURIComponent(r.session)}
+                >
+                  <bdi>{r.code}</bdi> • {date(r.start)} •{" "}
+                  {k === "mismatched"
+                    ? fa(r.playerCount) + " نفر ثبت‌شده از " + fa(r.expected)
+                    : money(k === "unpaid" ? r.remaining : r.amount)}
+                </a>
+              ))}
+            </div>
+          )}
+        </Box>
+      ))}
+    </>
   );
 }

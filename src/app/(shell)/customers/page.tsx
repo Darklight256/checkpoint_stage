@@ -23,6 +23,7 @@ export default async function CustomersPage(props: {
     prisma.customer.findMany({
       where,
       orderBy: [{ totalSessions: "desc" }, { createdAt: "desc" }],
+      include: { _count: { select: { sessionPlayers: { where: { session: { status: "ended" } } } } } },
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
     }),
@@ -60,8 +61,8 @@ export default async function CustomersPage(props: {
                 <th className="text-right p-3 font-medium">نام</th>
                 <th className="text-right p-3 font-medium">موبایل</th>
                 <th className="text-right p-3 font-medium">برچسب‌ها</th>
-                <th className="text-right p-3 font-medium">سشن‌ها</th>
-                <th className="text-right p-3 font-medium">مجموع خرید</th>
+                <th className="text-right p-3 font-medium">بازی‌های پایان‌یافته</th>
+                <th className="text-right p-3 font-medium">خرید ثبت‌شده</th>
                 <th className="text-right p-3 font-medium">کیف پول</th>
               </tr>
             </thead>
@@ -97,9 +98,9 @@ export default async function CustomersPage(props: {
                           ))}
                         </div>
                       </td>
-                      <td className="p-3 tabular-nums">{c.totalSessions}</td>
+                      <td className="p-3 tabular-nums">{toPersianDigits(c._count.sessionPlayers)}</td>
                       <td className="p-3 tabular-nums">
-                        {formatToman(c.totalSpent, { unit: false })}
+                        {!c.totalSpent && c._count.sessionPlayers > c.totalSessions ? "سهم نامشخص" : formatToman(c.totalSpent, { unit: false })}
                       </td>
                       <td className="p-3 tabular-nums">
                         <span className={c.walletBalance > 0 ? "text-success font-medium" : "text-fg-muted"}>

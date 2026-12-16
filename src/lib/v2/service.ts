@@ -1,3 +1,4 @@
+import { databaseReview } from "./history";
 import { archiveView, stageArchive } from "./archive";
 import { makeCombo, requestCombo, finishService } from "./hall";
 import { groupView } from "./groups";
@@ -234,6 +235,8 @@ export async function execute(db: DB, a: Actor, action: string, p: Input) {
   check(false, "عملیات نامعتبر");
 }
 export async function view(db: DB, a: Actor, p: Input) {
+  if (p.section === "archive" && p.book === "database")
+    return databaseReview(db, a);
   if (p.section === "archive")
     return archiveView(db, a, p.id, p.book === "cash");
   const id = a.id;
