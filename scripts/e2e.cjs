@@ -125,6 +125,26 @@ async function start() {
       await fit();
       await page.setViewportSize({ width: 1366, height: 820 });
       console.log("PASS manager archive filters and narrow RTL");
+      await page
+        .getByRole("button", { name: "دفتر دریافت و پرداخت", exact: true })
+        .click();
+      await page
+        .getByText("خلاصه دوره‌ها و مانده‌ها", { exact: false })
+        .waitFor();
+      await page
+        .getByRole("button", { name: "اسفند ۱۴۰۴", exact: true })
+        .click();
+      await page
+        .getByLabel("موارد نیازمند بررسی")
+        .selectOption({ label: "کسری از تومان" });
+      await page.getByText("۱ ردیف • صفحه ۱").waitFor();
+      await page.getByText("ردیف ۳ • قبض", { exact: false }).click();
+      await fit();
+      await page.setViewportSize({ width: 360, height: 800 });
+      await fit();
+      console.log(
+        "PASS cashbook tab, month drilldown, fractions and 360px RTL",
+      );
       const file =
         "data:application/octet-stream;base64," +
         require("fs")

@@ -234,7 +234,8 @@ export async function execute(db: DB, a: Actor, action: string, p: Input) {
   check(false, "عملیات نامعتبر");
 }
 export async function view(db: DB, a: Actor, p: Input) {
-  if (p.section === "archive") return archiveView(db, a, p.id);
+  if (p.section === "archive")
+    return archiveView(db, a, p.id, p.book === "cash");
   const id = a.id;
   const devices = await db.device.findMany({
     where: { active: true },

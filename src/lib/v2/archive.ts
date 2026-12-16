@@ -1,4 +1,5 @@
 import { ValueType, type Worksheet } from "exceljs";
+import { parseCashbook, reviewCashbook } from "./cashbook";
 import { readWorkbook } from "./import";
 import {
   DB,
@@ -156,6 +157,10 @@ function parseVisits(ws: Worksheet, old: boolean) {
 
 export async function parseArchive(file: Buffer) {
   const wb = await readWorkbook(file);
+  if (wb.getWorksheet("قدیم")) return parseCashbook(wb);
+  return parseGames(wb);
+}
+function parseGames(wb: Awaited<ReturnType<typeof readWorkbook>>) {
   const sheets = tabs.map((t) => {
     const s = wb.getWorksheet(t);
     check(
@@ -200,7 +205,7 @@ export async function parseArchive(file: Buffer) {
   return { hash: digest(json(payload)), payload };
 }
 
-type Snapshot = Awaited<ReturnType<typeof parseArchive>>["payload"];
+type Snapshot = ReturnType<typeof parseGames>["payload"];
 export async function stageArchive(
   db: DB,
   a: Actor,
@@ -221,7 +226,7 @@ export async function stageArchive(
     if (!replay)
       await add(
         db,
-        "legacyWorkbook",
+        "sheets" in payload ? "legacyCashbook" : "legacyWorkbook",
         a.id,
         { ...payload, fileHash: digest(file) },
         id,
@@ -232,16 +237,24 @@ export async function stageArchive(
   }
   return { hash, replay, summary: payload.summary };
 }
-export async function archiveView(db: DB, a: Actor, id: unknown) {
+export async function archiveView(db: DB, a: Actor, id: unknown, cash = false) {
   role(a, "manager");
   const versions = await db.document.findMany({
-    where: { kind: "legacyWorkbook", state: "review" },
+    where: {
+      kind: cash ? "legacyCashbook" : "legacyWorkbook",
+      state: "review",
+    },
     select: { id: true, at: true },
     orderBy: { at: "desc" },
   });
   const selected = versions.find((v) => v.id === id) ?? versions[0];
   if (!selected) return { versions };
-  const snapshot = data(await get(db, selected.id)) as Snapshot;
+  const content = data(await get(db, selected.id));
+  if (cash) {
+    const { summary, sheets } = await reviewCashbook(db, content);
+    return { versions, selected, summary, sheets };
+  }
+  const snapshot = content as Snapshot;
   const numbers = new Set(
     (await db.customer.findMany({ select: { phone: true } }))
       .map((c) => phoneKey(c.phone || ""))

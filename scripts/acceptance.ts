@@ -1301,6 +1301,120 @@ async function main() {
   check(
     "isolated archive, mixed units, control total, tenfold, empty formula, replay, masking and roles",
   );
+  const bookFixture = new Excel.Workbook();
+  const beginning = bookFixture.addWorksheet("قدیم");
+  beginning.addRow([
+    "ردیف",
+    "تاریخ",
+    "شرح",
+    "محل",
+    "بستانکار",
+    "بدهکار",
+    "مانده",
+  ]);
+  beginning.addRow([1, null, "واریز", "آزمایشی", 1000, "-", 1000]);
+  beginning.addRow([2, null, null, null, null, null, 1000]);
+  bookFixture.addWorksheet("خالی");
+  const monthHeaders = [
+    "تاریخ",
+    "عنوان",
+    "شرح",
+    "نوع",
+    "مبلغ پرداختی (ریال)",
+    "مبلغ پرداختی (تومان)",
+    "مبلغ واریزی (ریال)",
+    "مبلغ واریزی (تومان)",
+    "مانده/تراز بعد (تومان)",
+    "تصویر رسید",
+  ];
+  const aBook = bookFixture.addWorksheet("اسفند ۱۴۰۴");
+  aBook.addRow(monthHeaders);
+  aBook.addRow([
+    "۱۴۰۴/۱۲/۰۱",
+    "بدهی ماه قبل",
+    "",
+    "واریز",
+    0,
+    0,
+    1000,
+    100,
+    100,
+  ]);
+  aBook.addRow([
+    "۱۴۰۴/۱۲/۰۳",
+    "قبض",
+    "آزمایشی",
+    "پرداخت",
+    1023,
+    102.3,
+    0,
+    0,
+    -2.3,
+  ]);
+  aBook.addRow(["مجموع", null, null, null, 1023, 102.3, 1000, 100, -2.3]);
+  const bBook = bookFixture.addWorksheet("فروردین ۱۴۰۵");
+  bBook.addRow([
+    ...monthHeaders.slice(0, 4),
+    "از محل",
+    ...monthHeaders.slice(4),
+  ]);
+  bBook.addRow([
+    "۱۴۰۵/۰۱/۰۱",
+    "بدهی ماه قبل",
+    "",
+    "واریز",
+    "-",
+    0,
+    0,
+    -23,
+    -2.3,
+    -2.3,
+  ]);
+  bBook.addRow(["۱۴۰۵/۰۱/۰۲", "انتقال", "", "واریز", "-", 0, 0, 103, 10.3, 8]);
+  bBook.addRow(["مجموع", null, null, null, null, 0, 0, 80, 8, 8]);
+  const makeBook = async () => ({
+    file: Buffer.from(await bookFixture.xlsx.writeBuffer()).toString("base64"),
+  });
+  const cashInput = await makeBook();
+  const cashPreview = await run(manager, "previewArchive", cashInput);
+  const cashSummary = cashPreview.summary;
+  assert.deepEqual(
+    [
+      cashSummary.count,
+      cashSummary.received,
+      cashSummary.paid,
+      cashSummary.closing,
+      cashSummary.fractional,
+      cashSummary.incomplete,
+      cashSummary.controls,
+    ],
+    [3, 1103, 1023, 80, 2, 1, 4],
+  );
+  const cashSubmission = { ...cashInput, hash: cashPreview.hash };
+  await run(manager, "stageArchive", cashSubmission);
+  assert.equal(
+    (await run(manager, "stageArchive", cashSubmission)).replay,
+    true,
+  );
+  const readCash = { section: "archive", book: "cash" };
+  await assert.rejects(view(db, worker, readCash));
+  await assert.rejects(view(db, member, readCash));
+  const cashView = (await view(db, manager, readCash)) as any;
+  assert.equal(cashView.versions.length, 1);
+  assert.equal(cashView.sheets[2].summary.opening, -23);
+  assert.equal(
+    ((await view(db, manager, { section: "archive" })) as any).versions.length,
+    1,
+  );
+  bBook.getCell("J2").value = 0;
+  await assert.rejects(run(manager, "previewArchive", await makeBook()));
+  bBook.getCell("J2").value = -2.3;
+  bBook.getCell("I3").value = 103;
+  await assert.rejects(run(manager, "previewArchive", await makeBook()));
+  assert.equal(await db.journalEntry.count(), beforeCount);
+  check(
+    "cashbook controls, negative carry, fractional toman, duplicate, column drift, isolation and roles",
+  );
   const entries = await db.journalEntry.findMany({ include: { lines: true } });
   for (const e of entries)
     assert.equal(

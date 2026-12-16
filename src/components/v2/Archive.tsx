@@ -13,7 +13,44 @@ import {
   useApi,
 } from "./common";
 
+const toman = (rials: number) => money(rials / 10);
+function CashOverview({ s }: { s: Row }) {
+  return (
+    <>
+      <Stats
+        items={{
+          "تعداد گردش‌ها": fa(s.count),
+          واریز: toman(s.received),
+          پرداخت: toman(s.paid),
+          "مانده پایانی": toman(s.closing),
+          "تاریخ ناقص یا خالی": fa(s.incomplete),
+          "کسری از تومان": fa(s.fractional),
+        }}
+      />
+      <p>
+        مانده‌های انتقالی و جمع‌ها جدا کنترل شدند. هر پرداخت لزوماً هزینه نیست و
+        هر واریز هم درآمد نیست. گردش‌ها تا تطبیق با نرم‌افزار وارد دفتر مالی
+        نمی‌شوند.
+      </p>
+      <details>
+        <summary>خلاصه دوره‌ها و مانده‌ها • تومان</summary>
+        {s.monthly.map((x: Row) => (
+          <div className="py-2 border-t border-border" key={x.title}>
+            <b>
+              {x.title} • {fa(x.count)} ردیف
+            </b>
+            <p>
+              ابتدا {toman(x.opening)} • واریز {toman(x.received)} • پرداخت{" "}
+              {toman(x.paid)} • پایان {toman(x.closing)}
+            </p>
+          </div>
+        ))}
+      </details>
+    </>
+  );
+}
 function Overview({ summary: s }: { summary: Row }) {
+  if (s.cashbook) return <CashOverview s={s} />;
   return (
     <>
       <Stats
@@ -71,6 +108,19 @@ const norm = (s: string) =>
     .replace(/[۰-۹٠-٩]/g, (d) => String(d.charCodeAt(0) & 15))
     .trim();
 export function Archive() {
+  const [active, set] = useState("بازی‌ها");
+  return (
+    <div className="space-y-4">
+      <Tabs
+        names={["بازی‌ها", "دفتر دریافت و پرداخت"]}
+        active={active}
+        set={set}
+      />
+      <Records key={active} cash={active !== "بازی‌ها"} />
+    </div>
+  );
+}
+function Records({ cash }: { cash: boolean }) {
   const [id, select] = useState(""),
     [tab, choose] = useState(""),
     [search, query] = useState(""),
@@ -79,14 +129,22 @@ export function Archive() {
     [pending, preview] = useState<Row>();
   const { v, send, status } = useApi(
     false,
-    "section=archive&id=" + encodeURIComponent(id),
+    "section=archive&book=" +
+      (cash ? "cash" : "games") +
+      "&id=" +
+      encodeURIComponent(id),
   );
   if (!v) return status;
-  const sheets: Row[] = [...(v.visits || []), ...(v.other || [])];
+  const sheets: Row[] = cash
+    ? (v.sheets || [])
+        .map((s: Row) => ({ ...s, title: s.summary.title }))
+        .reverse()
+    : [...(v.visits || []), ...(v.other || [])];
   const sheet = sheets.find((x) => x.title === tab) || sheets[0];
-  const types = sheet?.unit
-    ? Array.from(new Set<string>(sheet.rows.flatMap((r: Row) => r.issues)))
-    : [];
+  const types =
+    sheet && (sheet.unit || cash)
+      ? Array.from(new Set<string>(sheet.rows.flatMap((r: Row) => r.issues)))
+      : [];
   const rows: Row[] =
     sheet?.rows.filter(
       (r: Row) =>
@@ -102,11 +160,19 @@ export function Archive() {
     <div className="space-y-4">
       {status}
       <Box title="تطبیق سوابق پیشین">
-        <p>
-          هر نسخه جداست. مبلغ خام برگه قدیمی به ریال و برگه دوم به تومان است.
-          هیچ‌یک از این ردیف‌ها به فروش، موجودی کیف، امتیاز یا تعداد دستگاه‌های
-          فعال اضافه نمی‌شوند.
-        </p>
+        {cash ? (
+          <p>
+            در دفتر قدیمی واحد ستون‌ها بر اساس انطباق مانده با افتتاحیه ریالی
+            ماه بعد، ریال در نظر گرفته شده است. خلاصه‌ها به تومان و مقادیر
+            جزئیات به واحد اصلی هستند.
+          </p>
+        ) : (
+          <p>
+            هر نسخه جداست. مبلغ خام برگه قدیمی به ریال و برگه دوم به تومان است.
+            هیچ‌یک از این ردیف‌ها به فروش، موجودی کیف، امتیاز یا تعداد
+            دستگاه‌های فعال اضافه نمی‌شوند.
+          </p>
+        )}
         {v.versions.length > 1 && (
           <label>
             نسخه
@@ -128,7 +194,11 @@ export function Archive() {
         )}
         {v.summary ? <Overview summary={v.summary} /> : <Empty />}
         <details>
-          <summary>افزودن خروجی اکسل شش‌برگه‌ای</summary>
+          <summary>
+            {cash
+              ? "افزودن خروجی اکسل دفتر مالی"
+              : "افزودن خروجی اکسل شش‌برگه‌ای"}
+          </summary>
           <p>
             فقط در محیط آزمایش. پس از پیش‌نمایش، نسخه فایل بارگذاری‌شده را بررسی
             کنید. نسخه‌ها با یکدیگر جمع نمی‌شوند.
@@ -142,7 +212,12 @@ export function Archive() {
             }}
           />
           {pending &&
-            (pending.replay ? (
+            (Boolean(pending.summary.cashbook) !== cash ? (
+              <p>
+                پرونده را در بخش {cash ? "بازی‌ها" : "دفتر دریافت و پرداخت"}{" "}
+                انتخاب کنید.
+              </p>
+            ) : pending.replay ? (
               <p>این نسخه قبلاً ثبت شده است.</p>
             ) : (
               <div className="space-y-3">
@@ -191,7 +266,7 @@ export function Archive() {
                 }}
               />
             </label>
-            {sheet.unit && (
+            {(cash || sheet.unit) && (
               <label>
                 موارد نیازمند بررسی
                 <select
@@ -216,6 +291,34 @@ export function Archive() {
               پوشیده‌اند. مبالغ خلاصه به تومان و مقادیر جزئیات به واحد اصلی
               برگه‌اند.
             </p>
+          )}
+          {cash && (
+            <>
+              <Stats
+                items={{
+                  "مانده ابتدا": toman(sheet.summary.opening),
+                  "مانده پایان": toman(sheet.summary.closing),
+                  "ردیف کنترلی": fa(sheet.controls.length),
+                  "واریز در انتخاب": toman(
+                    rows.reduce((n, r) => n + r.incoming, 0),
+                  ),
+                  "پرداخت در انتخاب": toman(
+                    rows.reduce((n, r) => n + r.out, 0),
+                  ),
+                }}
+              />
+              {!!sheet.controls.length && (
+                <details>
+                  <summary>مانده انتقالی و جمع منبع</summary>
+                  {sheet.controls.map((r: Row) => (
+                    <p key={r.line}>
+                      ردیف {fa(r.line)} • {r.raw[1] || r.raw[0]} • مانده{" "}
+                      {toman(r.recorded)}
+                    </p>
+                  ))}
+                </details>
+              )}
+            </>
           )}
           {sheet.unassigned?.map((r: Row) => (
             <p key={r.line}>
@@ -247,12 +350,24 @@ export function Archive() {
             r.raw ? (
               <details key={r.line} className="border-t border-border py-2">
                 <summary>
-                  <b>
-                    ردیف {fa(r.line)} • {r.raw[3] || "بدون کنسول"}
-                  </b>{" "}
-                  • {r.raw[1] || "بدون نام"} •{" "}
-                  {r.paid == null ? "نامشخص" : money(r.paid)}{" "}
-                  {r.match && "• شماره مشابه در پایگاه"}
+                  {cash ? (
+                    <>
+                      <b>
+                        ردیف {fa(r.line)} • {r.title}
+                      </b>{" "}
+                      • {persian(r.date) || "بدون تاریخ"} •{" "}
+                      {r.out ? "پرداخت" : "واریز"} {toman(r.out || r.incoming)}
+                    </>
+                  ) : (
+                    <>
+                      <b>
+                        ردیف {fa(r.line)} • {r.raw[3] || "بدون کنسول"}
+                      </b>{" "}
+                      • {r.raw[1] || "بدون نام"} •{" "}
+                      {r.paid == null ? "نامشخص" : money(r.paid)}{" "}
+                      {r.match && "• شماره مشابه در پایگاه"}
+                    </>
+                  )}
                   <span className="block text-xs text-warning">
                     {r.issues.join(" • ")}
                   </span>
