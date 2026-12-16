@@ -1,0 +1,30 @@
+"use client"
+import {useState} from "react"
+import {Box,Form,Stats,Tabs,Empty,Row,states,info,date,money,fa,ver,useApi} from "./common"
+import {QR} from "./Club"
+export function Center(){
+ const [tab,set]=useState("باشگاه"),[preview,show]=useState<Row>(),[template,pick]=useState(0)
+ const {v,send,status}=useApi()
+ if(!v)return status
+ const docs=(kind:string)=>v.docs.filter((r:Row)=>r.kind===kind)
+ const t=v.templates[template],b=v.budget
+ const settings:Row={tiers:"مرز امتیازها",rates:"نرخ سطوح",cap:"حد خرج سکه",expiry:"عمر سکه به روز",window:"دوره امتیاز به روز",budget:"بودجه ماهانه",float:"تنخواه هدف",alert:"هشدار تنخواه",threshold:"حد پیش‌تأیید",sideCap:"سقف جانبی",base:"حقوق پایه",limit:"سقف پیام هفتگی",inactive:"روزهای عدم فعالیت",open:"ساعت باز شدن",close:"ساعت بستن",brackets:"نرخ‌های پلکانی"}
+ const stage=(action:string,p:Row)=>send(action,p,r=>show({action,p,...r}))
+ return <main className="space-y-4 text-sm">
+ <h1 className="text-xl font-bold">مرکز مدیریت چک‌پوینت</h1>
+ <Tabs names={["باشگاه","قواعد","تسویه‌ها","تنظیمات"]} active={tab} set={x=>{set(x);show(undefined)}}/>
+ {status}
+ {tab==="باشگاه"&&<>
+ <Box title="بودجه صدور ماه جاری"><Stats items={{"فروش بازی":money(b.sales),"سقف":money(b.limit),"صدور خالص":money(b.issued),"باقی‌مانده بودجه":money(b.headroom),"مانده فعال":money(b.outstanding),"مصرف":money(b.redeemed)}}/></Box>
+ <Box title="نیاز به بررسی">{!docs("unfunded").length&&!docs("shortfall").length&&<Empty/>}{v.docs.filter((d:Row)=>["shortfall","unfunded","feedback"].includes(d.kind)&&d.state==="active").map((d:Row)=><p key={d.id}>{d.kind==="shortfall"?"کسری پاداش":d.kind==="feedback"?"نظر مشتری":"انتظار بودجه"} • {info(d).text||money(info(d).amount||info(d).value)} • {date(d.at)}</p>)}</Box>
+ <Box title="درخواست‌های سالن و تحویل جایزه">{!v.orders.length&&<Empty/>}{v.orders.map((d:Row)=><p key={d.id}>{info(d).station} {info(d).title} <button className="btn-secondary" onClick={()=>send(d.kind==="order"?"order":"finish",ver(d))}>انجام شد</button></p>)}</Box>
+ <Box title="جایزه جدید"><Form fields={{title:"عنوان",type:["نوع","زمان",Object.fromEntries(["زمان","خوراکی","ظاهر","مهمان","مسابقه"].map(s=>[s,s]))],price:"ارزش سکه به تومان",stock:"موجودی"}} submit={p=>send("shop",p)} label="افزودن به فروشگاه"/></Box>
+ <Box title="کد دستگاه‌ها">{v.devices.map((d:Row)=><details key={d.id}><summary>{d.label}</summary><QR value={location.origin+"/account/club?device="+d.id}/></details>)}</Box></>}
+ {tab==="تسویه‌ها"&&<Box title="برگشت وجه بازی پس از بازپرداخت دستی">{!docs("sale").length&&<Empty/>}{docs("sale").map((d:Row)=><details key={d.id}><summary>{date(d.at)} • {money(info(d).net-info(d).refunded)} • {states[d.state]}</summary><a className="text-brand" href={"/invoices/"+d.id.slice(5)}>مشاهده فاکتور</a><Form fields={{amount:"مبلغ برگشت (تومان)",reason:"علت و مرجع",source:["منبع","bank",{bank:"بانک",cash:"صندوق"}]}} label="ثبت برگشت" submit={p=>send("refund",{...p,invoiceId:d.id.slice(5),version:d.version})}/></details>)}</Box>}
+ {tab==="تنظیمات"&&<Box title="نسخه جدید سیاست‌ها"><p>نرخ‌ها بر حسب یک ده‌هزارم، اعداد فهرست با ویرگول و مبلغ‌ها به تومان هستند.</p><Form fields={{...Object.fromEntries(Object.keys(settings).map(k=>[k,[settings[k],String(v.policy[k])]])),start:"تاریخ شروع شمسی"}} label="پیش‌نمایش" submit={p=>stage("policy",p)}/></Box>}
+ {tab==="قواعد"&&<><Box title="الگوی پیشنهادی"><select className="input" value={template} onChange={e=>pick(+e.target.value)}>{v.templates.map((r:string[],i:number)=><option key={i} value={i}>{r[0]}</option>)}</select>
+ <Form key={template} fields={{title:["عنوان",t[0]],threshold:["آستانه",t[2]],amount:["مقدار پاداش (سکه به تومان)",t[4]],from:["از ساعت",t[1]==="noon"?12:0],to:["تا ساعت",t[1]==="noon"?15:24],days:["روزها از شنبه صفر تا جمعه شش","0123456"],window:["مهلت به روز",7],cooldown:["فاصله به روز",0],budget:"بودجه تومان",stock:"ظرفیت",start:"شروع شمسی",end:"پایان شمسی",stack:["ترکیب با پیشنهاد دیگر",false,"check"]}} label="پیش‌نمایش" submit={p=>stage("rule",{...p,event:t[1],kind:t[3]})}/></Box>
+ <Box title="قوانین و کالاها">{[...docs("rule"),...docs("shop")].map(d=><p key={d.id}>{info(d).title} • {fa(info(d).stock)} <button className="btn-secondary" onClick={()=>send("pause",ver(d))}>{d.state==="active"?"توقف":"فعال کردن"}</button></p>)}</Box></>}
+ {preview&&<Box title="پیش‌نمایش"><Stats items={Object.fromEntries(Object.entries(preview.p).filter(([k])=>settings[k]||["title","amount","start","stock"].includes(k)).map(([k,val])=>[settings[k]||({title:"عنوان",amount:"مقدار",start:"شروع",stock:"ظرفیت"} as Row)[k],String(val)]))}/><p>{preview.warning} • بودجه آزاد {money(preview.budget.headroom)}</p><button className="btn-primary" onClick={()=>send(preview.action,{...preview.p,hash:preview.hash},()=>show(undefined))}>تأیید همین نسخه</button></Box>}
+ </main>
+}

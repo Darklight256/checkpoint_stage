@@ -1,3 +1,4 @@
+import {recognize} from "./v2/club"
 // Provider-agnostic online payment helpers shared by server actions and the
 // gateway return/callback/webhook routes. Not a "use server" module.
 
@@ -119,15 +120,16 @@ export async function settleOnlinePayment(
   }
 
   await prisma.$transaction(async (tx) => {
-    await tx.payment.update({
-      where: { id: payment.id },
+    const claim=await tx.payment.updateMany({
+      where: { id: payment.id,status:"pending" },
       data: {
         status: "completed",
         paidAt: new Date(),
         reference: opts.refId ?? payment.reference,
-        notes: opts.cardNumber ? `کارت: ${opts.cardNumber}` : payment.notes,
+        notes: opts.cardNumber ? `کارت: ${opts.cardNumber.slice(-4)}` : payment.notes,
       },
     });
+    if(!claim.count)return;
     const agg = await tx.payment.aggregate({
       where: { invoiceId: payment.invoiceId!, status: "completed" },
       _sum: { amount: true },
@@ -138,12 +140,13 @@ export async function settleOnlinePayment(
       where: { id: payment.invoiceId! },
       data: { paidAmount: paid, status },
     });
+    if(status==="paid"&&paid+payment.invoice!.depositApplied===payment.invoice!.totalAmount)await recognize(tx,payment.invoiceId!,payment.createdById);
   });
   return { ok: true, invoiceCode: payment.invoice.code };
 }
 
 export async function markPaymentFailed(paymentId: string): Promise<void> {
   await prisma.payment
-    .update({ where: { id: paymentId }, data: { status: "failed" } })
+    .updateMany({ where: { id: paymentId,status:"pending" }, data: { status: "failed" } })
     .catch(() => {});
 }

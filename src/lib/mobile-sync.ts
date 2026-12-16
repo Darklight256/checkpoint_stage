@@ -1,3 +1,6 @@
+import {recognize} from "./v2/club"
+import {enabled,check,wallet} from "./v2/core"
+import {randomUUID} from "crypto"
 // Applies offline actions queued by the worker app. Every action carries a
 // client-generated `clientRef` so re-sending the queue is idempotent.
 
@@ -192,6 +195,7 @@ export async function applySessionEnd(userId: string, a: Json) {
             itemsJson: JSON.stringify({ breakdown: pricing.breakdown, finalAmount, depositApplied, reservationCode: sess.reservation?.code ?? null, offline: true }),
           },
         });
+        if(inv.status==="paid")await recognize(tx,inv.id,userId);
         return inv.id;
       }),
     );
@@ -221,11 +225,11 @@ export async function applyPayment(userId: string, a: Json) {
   return { clientRef: a.clientRef as string | undefined, ok: true, invoiceId };
 }
 
-export async function recordMobilePayment(userId: string, invoiceId: string, p: Json, offline = true) {
+export async function recordMobilePayment(userId: string, invoiceId: string, p: Json, offline = true):Promise<void> {
   const clientRef = p.clientRef as string | undefined;
   if (clientRef) {
     const dup = await prisma.payment.findUnique({ where: { clientRef } });
-    if (dup) return;
+    if(dup){check(dup.createdById===userId&&dup.invoiceId===invoiceId&&(p.fullPayment||dup.amount===Number(p.amount))&&dup.method===(p.method||"cash"),"شناسه پرداخت تکراری است",409);return}
   }
   const invoice = await prisma.invoice.findUnique({ where: { id: invoiceId } });
   if (!invoice) throw new Error("INVOICE_NOT_FOUND");
@@ -249,14 +253,12 @@ export async function recordMobilePayment(userId: string, invoiceId: string, p: 
 
   try {
     await prisma.$transaction(async (tx) => {
-      // Wallet: deduct from the customer's balance (best-effort — if the cached
-      // balance was stale and is now insufficient, still record the payment so the
-      // manager can reconcile rather than silently dropping a collected amount).
-      if (method === "wallet" && customerId) {
-        await tx.customer.update({
-          where: { id: customerId },
-          data: { walletBalance: { decrement: amount } },
-        }).catch(() => {});
+      check(["cash","transfer","card","online","wallet"].includes(method),"روش پرداخت معتبر نیست")
+      const lock=await tx.invoice.updateMany({where:{id:invoiceId,status:{in:["partial","unpaid"]},paidAmount:invoice.paidAmount},data:{paidAmount:{increment:amount}}})
+      check(lock.count,"مانده تغییر کرده است",409)
+      if(method==="wallet"){
+        check(customerId&&!enabled(),"تأیید مشتری از مسیر تسویه باشگاه لازم است")
+        await wallet(tx,userId,customerId,-amount,clientRef||randomUUID(),"پرداخت کیف")
       }
       await tx.payment.create({
         data: {
@@ -279,10 +281,11 @@ export async function recordMobilePayment(userId: string, invoiceId: string, p: 
       const paid = agg._sum.amount ?? 0;
       const status = invoiceStatus(invoice, paid);
       await tx.invoice.update({ where: { id: invoice.id }, data: { paidAmount: paid, status } });
+      if(status==="paid")await recognize(tx,invoice.id,userId);
     });
   } catch (e) {
     // Concurrent replay won the clientRef race — already recorded, treat as success.
-    if (isUniqueViolation(e, "clientRef")) return;
+    if (isUniqueViolation(e, "clientRef")) return recordMobilePayment(userId,invoiceId,p,offline);
     throw e;
   }
 }

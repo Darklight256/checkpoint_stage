@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { cn } from "@/lib/cn";
 
 const ITEMS = [
+  {href:"/account/club",label:"باشگاه"},
   { href: "/account", label: "داشبورد", exact: true },
   { href: "/account/reservations", label: "رزروهای من" },
   { href: "/reserve", label: "رزرو جدید" },

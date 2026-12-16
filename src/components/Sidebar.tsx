@@ -11,6 +11,7 @@ import { toPersianDigits } from "@/lib/format";
 import { reservationBadgeCount } from "@/actions/staff-reservations";
 
 const NAV = [
+  {href:"/admin/center",label:"مرکز مدیریت",icon:ChartIcon,group:"main",managerOnly:true},
   { href: "/panel", label: "داشبورد", icon: GridIcon, group: "main" },
   { href: "/reservations", label: "رزروها", icon: CalendarIcon, group: "main" },
   { href: "/customers", label: "مشتریان", icon: UsersIcon, group: "main" },

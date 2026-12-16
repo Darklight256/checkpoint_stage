@@ -1,5 +1,6 @@
 "use client";
 
+import {Checkout} from "./v2/Checkout"
 import { useEffect, useState, useTransition } from "react";
 import { recordPayment, generatePaymentLink, chargeCardTerminal } from "@/actions/payments";
 import { sendPaymentLink } from "@/actions/sms";
@@ -80,6 +81,7 @@ export function PaymentForm({ invoiceId, remaining, players, cards = [], posEnab
 
   return (
     <div className="space-y-4">
+      <Checkout invoiceId={invoiceId}/>
       <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
         {METHODS.map((m) => (
           <button

@@ -1,5 +1,6 @@
 "use server";
 
+import {recognize} from "@/lib/v2/club"
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
@@ -295,6 +296,7 @@ export async function endSession(input: {
       },
     });
 
+    if(invoice.status==="paid")await recognize(tx,invoice.id,user.id)
     // Bump customer stats
     const customerIds = playerNames
       .map((p) => p.customerId)
