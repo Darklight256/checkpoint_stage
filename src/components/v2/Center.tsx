@@ -1,5 +1,6 @@
 "use client"
 import {useState} from "react"
+import {Pay} from "./Pay"
 import {Box,Form,Stats,Tabs,Empty,Row,states,info,date,money,fa,ver,useApi} from "./common"
 import {QR} from "./Club"
 export function Center(){
@@ -12,8 +13,9 @@ export function Center(){
  const stage=(action:string,p:Row)=>send(action,p,r=>show({action,p,...r}))
  return <main className="space-y-4 text-sm">
  <h1 className="text-xl font-bold">مرکز مدیریت چک‌پوینت</h1>
- <Tabs names={["باشگاه","قواعد","تسویه‌ها","تنظیمات"]} active={tab} set={x=>{set(x);show(undefined)}}/>
+ <Tabs names={["باشگاه","قواعد","تسویه‌ها","کارکنان","تنظیمات"]} active={tab} set={x=>{set(x);show(undefined)}}/>
  {status}
+ {tab==="کارکنان"&&<Pay manager/>}
  {tab==="باشگاه"&&<>
  <Box title="بودجه صدور ماه جاری"><Stats items={{"فروش بازی":money(b.sales),"سقف":money(b.limit),"صدور خالص":money(b.issued),"باقی‌مانده بودجه":money(b.headroom),"مانده فعال":money(b.outstanding),"مصرف":money(b.redeemed)}}/></Box>
  <Box title="نیاز به بررسی">{!docs("unfunded").length&&!docs("shortfall").length&&<Empty/>}{v.docs.filter((d:Row)=>["shortfall","unfunded","feedback"].includes(d.kind)&&d.state==="active").map((d:Row)=><p key={d.id}>{d.kind==="shortfall"?"کسری پاداش":d.kind==="feedback"?"نظر مشتری":"انتظار بودجه"} • {info(d).text||money(info(d).amount||info(d).value)} • {date(d.at)}</p>)}</Box>

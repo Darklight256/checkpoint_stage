@@ -1,0 +1,42 @@
+"use client"
+import {useState} from "react"
+import {Box,Form,Stats,Empty,Row,states,info,date,money,fa,ver,useApi} from "./common"
+export function Pay({manager=false}:{manager?:boolean}){
+ const [owner,pick]=useState(""),[filter,set]=useState(""),[when,asOf]=useState("")
+ const {v,send,status}=useApi(false,new URLSearchParams({owner,date:when}).toString())
+ if(!v)return status
+ const w=v.slip
+ const total=(s:string)=>v.requests.filter((r:Row)=>r.state===s).reduce((n:number,r:Row)=>n+r.amount,0)
+ const rows=v.requests.filter((r:Row)=>!filter||r.state===filter)
+ const names=Object.fromEntries(v.workers.map((u:Row)=>[u.id,u.fullName]))
+ return <main className="space-y-4 text-sm">
+ {status}
+ {manager&&<Box title="کارمند"><select className="input" aria-label="کارمند" value={w?.owner||""} onChange={e=>pick(e.target.value)}>{v.workers.map((u:Row)=><option value={u.id} key={u.id}>{u.fullName}</option>)}</select>{!w&&<Empty/>}</Box>}
+ {w&&<>
+ <Box title={"فیش "+w.key+" • "+(w.closed?"بسته":"موقت")}><Form fields={{date:["تاریخ شمسی فیش",when,"optional"]}} label="نمایش دوره" submit={p=>asOf(p.date)}/>
+ <Stats items={{"پایه ماه":w.contract&&money(w.contract),"تا امروز (برآورد)":money(w.earned),"حقوق ثبت‌شده":money(w.posted),"فروش بازی":money(w.sales),"مبنا":w.base&&money(w.base),"پورسانت احتمالی":w.estimate&&money(w.estimate.amount),"هدف روزانه":w.target!==null?money(w.target):null,"پاداش مصوب":money(w.bonus),"بازپرداخت هزینه":money(w.reimburse),"پرداختی":money(w.paid),"مسدود":money(w.held),"قابل برداشت":money(w.available),"تنخواه آزاد":money(w.petty),"تنخواه در بررسی":money(w.reserved)}}/>
+ {w.low&&<p className="text-warning">تنخواه زیر حد هشدار است.</p>}
+ <details><summary>جزئیات محاسبه و گردش</summary><p>{fa(w.jd)} روز از {fa(w.days)} روز • {w.estimate?.parts.map(money).join(" + ")}</p>{w.entries.map((l:Row)=><p key={l.id}>{date(l.entry.at)} • {l.entry.reason} • {money(Math.abs(l.amount))}</p>)}</details></Box>
+ {manager?<><Box title="قرارداد و مقصد تأییدشده"><Form fields={{base:["پایه ماهانه به تومان",v.policy?.base||30000000],start:"شروع شمسی",end:["پایان غیرشامل","","optional"],card:"شماره کارت یا شبا بدون حروف",verified:["مقصد را بررسی کردم",false,"check"]}} label="ثبت نسخه" submit={p=>send("contract",{...p,owner:w.owner})}/></Box>
+ <Box title="حقوق و پورسانت"><Form fields={{date:"تاریخ شمسی تا روز محاسبه"}} label="ثبت مابه‌التفاوت حقوق" submit={p=>send("salary",{...p,owner:w.owner})}/>
+ <Form fields={{date:"ماه آینده (تاریخ شمسی)",amount:"مبنای فروش به تومان",reason:"منبع و علت"}} label="تثبیت مبنا" submit={p=>send("baseline",{...p,owner:w.owner})}/>
+ <Form fields={{date:"تاریخ ماه پایان‌یافته",side:["پاداش جانبی مستند",0],reason:"مستندات"}} label="ارسال محاسبه برای تأیید" submit={p=>send("bonus",{...p,owner:w.owner})}/>
+ <Form fields={{amount:"مبلغ اصلاح با علامت",reason:"علت و مرجع"}} label="ثبت اصلاح" submit={p=>send("adjust",{...p,owner:w.owner})}/></Box></>:<>
+ <Box title={"درخواست برداشت • "+(w.destination||"نیاز به تأیید مقصد")}><Form fields={{amount:"مبلغ به تومان",note:["یادداشت","","optional"]}} label="برداشت" submit={p=>send("withdraw",p)}/><button className="btn-secondary" onClick={()=>send("fund")}>درخواست شارژ تنخواه</button></Box>
+ <Box title="خرید انجام‌شده"><Form fields={{amount:"مبلغ کل (تومان)",category:["دسته","other",{utility:"قبوض",inventory:"موجودی",repairs:"تعمیر",other:"سایر"}],petty:["از تنخواه (بقیه شخصی)",0],image:["تصویر رسید","","file"],note:["شرح","","optional"]}} label="ثبت هزینه" submit={p=>send("expense",p)}/></Box></>}
+ </>}
+ <Box title="درخواست‌ها"><Stats items={{"در انتظار":money(total("pending")),"آماده پرداخت":money(total("approved")),"انجام شده":money(total("paid"))}}/>
+ <select className="input" aria-label="وضعیت" onChange={e=>set(e.target.value)}><option value="">همه</option>{["pending","approved","paid","returned","rejected","canceled"].map(k=><option key={k} value={k}>{states[k]}</option>)}</select>
+ {!rows.length&&<Empty/>}
+ {rows.map((r:Row)=>{const d=JSON.parse(r.details),pending=r.state==="pending",approved=r.state==="approved"
+ return <details key={r.id} className="border-t border-border py-3 space-y-3"><summary className="cursor-pointer">{names[r.owner]} • {states[r.kind]} • {money(r.amount)} • {states[r.state]}</summary><p>{date(r.at)} • {r.destination} {d.note} {d.reason} {r.proof} {d.bank}</p>
+ {r.kind==="expense"&&<p>تنخواه {money(r.petty)} • شخصی {money(r.amount-r.petty)} {d.exception&&"• استثنا، ثبت علت الزامی است"}</p>}
+ {[d.image,d.proof].filter(Boolean).map(id=><a key={id} href={"/api/v2?receipt="+id} target="_blank" rel="noreferrer" className="btn-secondary">مشاهده رسید</a>)}
+ {v.decisions.filter((l:Row)=>info(l).request===r.id).map((l:Row)=><p key={l.id}>{date(l.at)} {states[info(l).state]} {info(l).reason}</p>)}
+ {manager&&(pending||approved)&&<Form fields={{action:["تصمیم",pending?"approve":"cancel",pending?{approve:"تأیید",reject:"رد",return:"برگشت برای اصلاح"}:{cancel:"لغو پرداخت نشده"}],reason:"دلیل تصمیم"}} label="ثبت تصمیم" submit={p=>send(p.action,{reason:p.reason,...ver(r)})}/>}
+ {!manager&&pending&&<button className="btn-secondary" onClick={()=>send("cancel",ver(r))}>لغو درخواست</button>}
+ {manager&&approved&&<Form fields={{amount:"مبلغ پرداخت‌شده (تومان)",at:"زمان انتقال با منطقه زمانی (ISO)",bank:"نام بانک مبدأ",reference:"کد پیگیری",image:["رسید","","file"],success:["واریز دستی موفق بوده است",false,"check"]}} submit={p=>send("proof",{...p,...ver(r)})} label="ثبت پرداخت قطعی"/>}
+ </details>})}</Box>
+ {manager&&v.decisions.filter((d:Row)=>d.kind==="case"&&d.state==="active").map((d:Row)=><Box key={d.id} title={"مغایرت تنخواه "+names[d.owner]+" • "+money(info(d).amount)}><Form fields={{reason:"مرجع بازگشت وجه به تنخواه"}} label="رفع مغایرت" submit={p=>send("resolve",{...p,...ver(d),owner:d.owner})}/></Box>)}
+ </main>
+}

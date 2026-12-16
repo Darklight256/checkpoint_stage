@@ -6,6 +6,7 @@ import { cn } from "@/lib/cn";
 import { logout } from "@/actions/auth";
 
 const ITEMS = [
+  {href:"/worker/wallet",label:"کیف پول",icon:ReceiptIcon},
   { href: "/worker", label: "دستگاه‌ها", icon: GridIcon, exact: true },
   { href: "/worker/invoices", label: "فاکتورها", icon: ReceiptIcon },
   { href: "/worker/customers", label: "مشتریان", icon: UsersIcon },
@@ -15,7 +16,7 @@ export function WorkerNav() {
   const pathname = usePathname();
   return (
     <nav className="fixed bottom-0 inset-x-0 z-30 bg-bg-card/95 backdrop-blur border-t border-border">
-      <div className="max-w-2xl mx-auto grid grid-cols-4">
+      <div className="max-w-2xl mx-auto grid grid-cols-5">
         {ITEMS.map((it) => {
           const active = it.exact ? pathname === it.href : pathname.startsWith(it.href);
           const Icon = it.icon;

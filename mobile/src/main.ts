@@ -1,3 +1,4 @@
+import {syncDrafts,walletPage} from "./wallet"
 import { Network } from "@capacitor/network";
 import { Device } from "@capacitor/device";
 import { Camera, CameraResultType, CameraSource } from "@capacitor/camera";
@@ -12,7 +13,7 @@ import { estimateSessionTotal } from "./pricing";
 
 const app = document.getElementById("app")!;
 let online = true;
-let view: "devices" | "invoices" = "devices";
+let view: "devices" | "wallet" | "reservations" | "invoices" = "devices";
 let localSessions: Record<string, any> = {}; // deviceId -> {clientRef, startedAt, players, cust, tariffId}
 let syncTimer: ReturnType<typeof setInterval> | null = null;
 let refreshTimer: ReturnType<typeof setInterval> | null = null;
@@ -110,7 +111,7 @@ async function refreshBootstrap() {
   try {
     const b = await apiBootstrap();
     if (b?.ok) await store.setBootstrap(b);
-    render();
+    if(view!=="wallet")render();
   } catch (e) {
     if (e instanceof UnauthorizedError) return forceReLogin();
     /* offline — use cached */
@@ -164,8 +165,10 @@ async function render() {
     <div id="modal"></div>
 
     <nav class="tabbar">
-      <button class="tab ${view === "devices" ? "active" : ""}" data-view="devices">🎮<span>دستگاه‌ها</span></button>
-      <button class="tab ${view === "invoices" ? "active" : ""}" data-view="invoices">🧾<span>فاکتورها</span></button>
+      <button class="tab ${view === "devices" ? "active" : ""}" data-view="devices">🎮<span>سالن</span></button>
+      <button class="tab ${view==="reservations"?"active":""}" data-view="reservations">📅<span>رزروها</span></button>
+      <button class="tab ${view==="wallet"?"active":""}" data-view="wallet">💳<span>کیف پول</span></button>
+      <button class="tab ${view === "invoices" ? "active" : ""}" data-view="invoices">☰<span>بیشتر</span></button>
     </nav>`;
 
   document.getElementById("logout")!.addEventListener("click", logout);
@@ -174,7 +177,7 @@ async function render() {
     t.addEventListener("click", () => { view = t.dataset.view as any; render(); }));
 
   if (view === "devices") renderDevices(boot);
-  else renderInvoices();
+  else if(view==="invoices")renderInvoices();else walletPage(view==="reservations");
 }
 
 // Blocking screen shown when location isn't granted — the app requires it.
@@ -201,12 +204,14 @@ function renderDevices(boot: any) {
   const tariffs = boot?.tariffs ?? [];
   const screen = document.getElementById("screen")!;
   screen.innerHTML = `
+    <button class="btn ghost mt" id="quick">＋ ثبت هزینه</button>
     <div class="grid">
-      ${devices.map((d: any) => deviceCard(d)).join("") || `<div class="muted center pad">دستگاهی در حافظه نیست. یک‌بار آنلاین شوید.</div>`}
+      ${devices.map((d: any) => deviceCard({...d,status:boot.activeSessions?.find((x:any)=>x.deviceId===d.id)?.status||d.status})).join("") || `<div class="muted center pad">دستگاهی در حافظه نیست. یک‌بار آنلاین شوید.</div>`}
     </div>
     <div class="hint">📍 موقعیت شما در پس‌زمینه ثبت می‌شود (حتی با بستن برنامه). برای دریافت آنلاین و پیامک، اینترنت لازم است.</div>
     <input type="hidden" id="tariffs" value='${esc(JSON.stringify(tariffs))}' />`;
 
+  screen.querySelector<HTMLButtonElement>("#quick")!.onclick=()=>{view="wallet";render().then(()=>walletPage(false,true))};
   screen.querySelectorAll<HTMLElement>("[data-start]").forEach((el) =>
     el.addEventListener("click", () => openStart(el.dataset.start!)));
   screen.querySelectorAll<HTMLElement>("[data-end]").forEach((el) =>
@@ -215,18 +220,20 @@ function renderDevices(boot: any) {
 
 function deviceCard(d: any) {
   const mine = localSessions[d.id];
+  const state=d.status==="paused"?"paused":mine?"active":d.status
+  const label:Record<string,string>={free:"آزاد",reserved:"رزرو",paused:"توقف",active:"مشغول",in_use:"مشغول",out_of_service:"خارج از سرویس"}
   return `
     <div class="card ${mine ? "busy" : ""}">
       <div class="row between">
         <div class="row">
           <div class="chip" style="background:${esc(d.color)}">${esc(d.label)}</div>
-          <div><b>${esc(d.name)}</b><div class="muted xs">${d.category === "vip" ? "VIP" : "عادی"}</div></div>
+          <div><b>${esc(d.name)}</b><span class="station ${esc(state)}">${label[state]||"نامشخص"}</span><div class="muted xs">${d.category === "vip" ? "VIP" : "عادی"}</div></div>
         </div>
       </div>
       ${mine
         ? `<div class="muted xs mt">شروع: ${faDigits(new Date(mine.startedAt).toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit" }))}${mine.players ? " — " + faDigits(mine.players) + " نفر" : ""}</div>
            <button class="btn success big mt" data-end="${esc(d.id)}">پایان و دریافت وجه</button>`
-        : `<button class="btn primary big mt" data-start="${esc(d.id)}">شروع بازی</button>`}
+        : state!=="free"?"":`<button class="btn primary big mt" data-start="${esc(d.id)}">شروع بازی</button>`}
     </div>`;
 }
 
@@ -271,7 +278,7 @@ const STATUS_FA: Record<string, string> = { paid: "پرداخت‌شده", parti
 const STATUS_CLS: Record<string, string> = { paid: "success", partial: "warn", unpaid: "danger", refunded: "muted" };
 
 function invoiceRow(inv: any) {
-  const remaining = Math.max(0, inv.totalAmount - inv.paidAmount);
+  const remaining = Math.max(0, inv.totalAmount - (inv.depositApplied||0) - inv.paidAmount);
   const dev = inv.session?.device;
   const payable = inv.status !== "paid";
   const ctx = encodeURIComponent(JSON.stringify({
@@ -710,6 +717,7 @@ async function flushAll(manual = false) {
   if (!online || syncing || loggedOut) return;
   syncing = true;
   try {
+    await syncDrafts().catch(()=>{});
     await flushLocations();
     await flushActions();
   } catch (e) {

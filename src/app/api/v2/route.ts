@@ -14,6 +14,7 @@ async function handle(req:Request){
  const actor=mobile?await resolveMobileUser(req):url.searchParams.has("member")?await getCurrentCustomer().then(c=>c&&{id:c.id,role:"customer"}):await getCurrentUser()
  check(actor,"ورود لازم است",401)
  if(req.method==="GET"){
+ const id=url.searchParams.get("receipt");if(id){const image=await prisma.evidence.findFirst({where:{id,...(actor.role==="manager"?{}:{owner:actor.id})}});check(image&&["worker","manager"].includes(actor.role),"دسترسی ندارید",403);return new Response(new Uint8Array(image.bytes),{headers:{"Content-Type":"image/jpeg","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}})}
  return reply(await view(prisma,actor,Object.fromEntries(url.searchParams)))
  }
  check(req.headers.get("content-type")?.startsWith("application/json")&&(mobile||!req.headers.get("origin")||new URL(req.headers.get("origin")!).host===req.headers.get("host")),"مبدأ نامعتبر",403)

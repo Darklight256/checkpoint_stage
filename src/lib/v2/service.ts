@@ -1,3 +1,4 @@
+import {workplace,payroll} from "./pay"
 import {DB,Actor,Input,add,check,config,data,day,digest,get,json,policy,revise,role,str,num} from "./core"
 import {summary,budget,settle,refund,customer,quote} from "./club"
 import {orderDecision,rule,templates} from "./missions"
@@ -8,6 +9,7 @@ export async function execute(db:DB,a:Actor,action:string,p:Input){
  if(action==="finish"){const d=await get(db,str(p.id));check(d?.kind==="service");return revise(db,d,p.version,"fulfilled")}
  if(action==="quote")return quote(db,p)
  if(action==="settle")return settle(db,a,p)
+ if(["contract","baseline","salary","bonus","expense","withdraw","fund","advance","approve","proof","reject","return","cancel","adjust","resolve"].includes(action))return payroll(db,a,action,p)
  role(a,"manager")
  if(action==="refund")return refund(db,a,p)
  if(action==="pause"){
@@ -38,7 +40,7 @@ export async function view(db:DB,a:Actor,p:Input){
  }
  role(a,"manager","worker","operator")
  const orders=await db.document.findMany({where:{kind:{in:["order","service"]},state:"active"}})
- const staff={orders,devices}
+ const staff={orders,devices,...await workplace(db,a,p)}
  if(a.role!=="manager")return staff
  return {...staff,templates,budget:await budget(db),policy:await policy(db),docs:await db.document.findMany({where:{kind:{in:["sale","rule","shop","unfunded","shortfall","feedback","policy","fixture"]}},orderBy:{at:"desc"},take:300})}
 }

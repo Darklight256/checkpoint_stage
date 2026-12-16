@@ -89,3 +89,11 @@ label { display: block; font-size: 13px; color: var(--muted); margin-top: 12px; 
 .cardrow:last-child { border-bottom: 0; }
 .mono { font-family: Vazirmatn, system-ui, sans-serif; letter-spacing: 2px; direction: ltr; text-align: right; }
 .mb { margin-bottom: 6px; }
+.tabbar{grid-template-columns:repeat(4,1fr)}
+.station{display:block;color:#e3a932;font-weight:bold}
+.station.free{color:#20b784}
+.station.out_of_service{color:#ef6262}
+.station.active,.station.in_use{color:#519cf9}
+.station.paused{color:#bd8dea}
+#purchase label,#withdraw label{margin-block:12px}
+#purchase label:not([hidden]){display:block}
