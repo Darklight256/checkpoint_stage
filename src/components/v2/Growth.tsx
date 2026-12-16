@@ -29,12 +29,14 @@ const weekdays = [
 export function Growth({ period = "week" }: { period?: string }) {
   const [tab, set] = useState("عملیات"),
     [query, filter] = useState("period=" + period),
+    [combo, stage] = useState<Row>(),
     [campaign, preview] = useState<Row>(),
     [answer, respond] = useState<Row>(),
     [impact, measure] = useState<Row>();
   const { v, send, status } = useApi(false, "section=growth&" + query);
   if (!v) return status;
   const s = v.stats,
+    review = v.review,
     devices = Object.fromEntries(v.devices.map((d: Row) => [d.id, d.label]));
   const labels: Row = {
     sent: "ارسال آزمایشی",
@@ -62,6 +64,12 @@ export function Growth({ period = "week" }: { period?: string }) {
                   { day: "روز", week: "هفته", month: "ماه", year: "سال" },
                 ],
                 from: ["تاریخ مبنا", "", "optional"],
+                incremental: [
+                  "حاشیه سود افزایشی فرضی باشگاه پیش از هزینه برنامه",
+                  "",
+                  "optional",
+                ],
+                overhead: ["سایر هزینه‌های باشگاه به‌جز پاداش", "", "optional"],
               }}
               label="نمایش"
               submit={(p) => filter(new URLSearchParams(p as any).toString())}
@@ -88,6 +96,41 @@ export function Growth({ period = "week" }: { period?: string }) {
                 <a key={d.id} href={"/sessions/" + d.id}>
                   {money(d.amount)}
                 </a>
+              ))}
+            </details>
+          </Box>
+          <Box title="جذب و بازده باشگاه">
+            <Stats
+              items={{
+                "نخستین خرید شناسایی‌شده": fa(review.acquired),
+                "هزینه تبلیغ":
+                  review.marketing == null ? null : money(review.marketing),
+                "برآورد هزینه جذب":
+                  review.cac == null ? null : money(review.cac),
+                "تعهد سکه در پایان بازه": money(review.liability),
+                "هزینه خالص پاداش": money(review.rewards),
+                "هزینه فرضی کل باشگاه":
+                  review.cost == null ? null : money(review.cost),
+                "بازده فرضی باشگاه": percent(review.roi),
+              }}
+            />
+            <p>
+              هزینه جذب از تقسیم هزینه تبلیغ ثبت‌شده بر تعداد خریداران جدید
+              شناسایی‌شده به دست می‌آید. برای سناریوی بازده، هر دو فرض را به
+              تومان وارد کنید. بازده برابر با مازاد حاشیه افزایشی بر هزینه کل،
+              تقسیم بر هزینه کل است.
+            </p>
+            <details>
+              <summary>برگشت‌ها و لغوهای مکرر</summary>
+              {review.cancellations.map((r: Row) => (
+                <p key={r.customerId}>
+                  شناسه {r.customerId} • {fa(r._count)} لغو در دوره
+                </p>
+              ))}
+              {review.refunds.map((r: Row) => (
+                <p key={r.id}>
+                  {date(r.at)} • {r.source} • {money(r.amount)} • {r.reason}
+                </p>
               ))}
             </details>
           </Box>
@@ -120,6 +163,30 @@ export function Growth({ period = "week" }: { period?: string }) {
               میانگین روزهای هم‌نام در هشت هفته گذشته به نسبت ظرفیت در دسترس، از
               نخستین روز کامل ثبت بازی
             </p>
+            {v.outlook.suggestion && (
+              <details>
+                <summary>
+                  پیشنهاد محدود ساعت {fa(v.outlook.suggestion.from)} تا{" "}
+                  {fa(v.outlook.suggestion.to)} فردا
+                </summary>
+                <p>
+                  کمترین اشغال تاریخی زیر ۲۵ درصد با دست‌کم چهار نمونه
+                  دستگاه‌ساعت. تخفیف برای شروع بازی در این ساعت است. این پیشنهاد
+                  جای دستگاه را رزرو نمی‌کند.
+                </p>
+                <Form
+                  fields={{
+                    title: "عنوان",
+                    rate: "تخفیف از ده‌هزار",
+                    stock: "حداکثر دفعات استفاده",
+                  }}
+                  label="تأیید و ثبت پیشنهاد فردا"
+                  submit={(p) =>
+                    send("offer", { ...p, ...v.outlook.suggestion })
+                  }
+                />
+              </details>
+            )}
             {!v.outlook.bands.length && <p>داده کافی نیست</p>}
             {v.outlook.bands.map((b: Row) => (
               <p key={b.hour}>
@@ -339,6 +406,55 @@ export function Growth({ period = "week" }: { period?: string }) {
               label="ثبت"
               submit={(p) => send(p.kind, p)}
             />
+          </Box>
+          <Box title="بسته بوفه">
+            <Form
+              fields={{
+                title: "نام بسته",
+                first: [
+                  "قلم اول",
+                  "",
+                  Object.fromEntries(v.menu.map((m: Row) => [m.id, m.name])),
+                ],
+                second: [
+                  "قلم دوم",
+                  "",
+                  Object.fromEntries(v.menu.map((m: Row) => [m.id, m.name])),
+                ],
+                price: "قیمت بسته به تومان",
+              }}
+              label="پیش‌نمایش بسته"
+              submit={(p) => send("combo", p, (r) => stage({ ...r, p }))}
+            />
+            {combo && (
+              <p>
+                {combo.title} • {combo.names.join(" و ")} • عادی{" "}
+                {money(combo.menuPrice)} • بسته {money(combo.price)}{" "}
+                <button
+                  className="btn-primary"
+                  onClick={() =>
+                    send("combo", { ...combo.p, hash: combo.hash }, () =>
+                      stage(undefined),
+                    )
+                  }
+                >
+                  فعال‌سازی
+                </button>
+              </p>
+            )}
+            {v.docs
+              .filter((r: Row) => r.kind === "combo")
+              .map((r: Row) => (
+                <p key={r.id}>
+                  {info(r).title} • {money(info(r).price)}{" "}
+                  <button
+                    className="btn-secondary"
+                    onClick={() => send("pause", ver(r))}
+                  >
+                    {r.state === "active" ? "توقف" : "فعال کردن"}
+                  </button>
+                </p>
+              ))}
           </Box>
           <Box title="ورود کالا یا ضایعات">
             <Form

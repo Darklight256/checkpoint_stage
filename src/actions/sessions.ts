@@ -1,5 +1,7 @@
 "use server";
 
+import {cancelCombo} from "@/lib/v2/hall"
+import {enabled} from "@/lib/v2/core"
 import {recognize} from "@/lib/v2/club"
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth";
@@ -379,13 +381,13 @@ export async function addMenuOrder(input: {
       const changed=await tx.menuItem.updateMany({where:{id:item.id,stock:{gte:input.quantity}},data:{stock:{decrement:input.quantity}}})
       if(!changed.count)throw new Error("موجودی کافی نیست")
     }
-    await tx.menuOrder.create({data:{...input,unitPrice:item.price,totalPrice:item.price*input.quantity}})
+    await tx.menuOrder.create({data:{sessionId:input.sessionId,menuItemId:item.id,quantity:input.quantity,unitPrice:item.price,totalPrice:item.price*input.quantity}})
   })
   revalidatePath(`/sessions/${input.sessionId}`);
 }
 
 export async function removeMenuOrder(orderId: string) {
-  await requireUser();
+  const user=await requireUser();
   const order = await prisma.menuOrder.findUnique({
     where: { id: orderId },
     include: { menuItem: true },
@@ -393,6 +395,7 @@ export async function removeMenuOrder(orderId: string) {
   if (!order) return;
   await prisma.$transaction(async tx=>{
     await tx.session.findFirstOrThrow({where:{id:order.sessionId,status:{in:["active","paused"]}}})
+    if(enabled() && await cancelCombo(tx,order,user.id))return;
     await tx.menuOrder.delete({where:{id:orderId}})
     if(order.menuItem.stock!=null)await tx.menuItem.update({where:{id:order.menuItemId},data:{stock:{increment:order.quantity}}})
   })

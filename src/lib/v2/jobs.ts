@@ -15,7 +15,7 @@ import {
   ratio,
 } from "./core";
 import { drain } from "./growth";
-import { budget, award } from "./club";
+import { budget, award, summary } from "./club";
 // No SMS or bank adapter. Service notices go only to the owner's inbox.
 export async function maintain(db: DB, actor: string, now = new Date()) {
   const t = local(now);
@@ -68,11 +68,47 @@ export async function maintain(db: DB, actor: string, now = new Date()) {
     await revise(db, r, r.version, "issued");
     released += d.value;
   }
+  const today = period(now);
+  for (const person of await db.customer.findMany({
+    where: { birthDate: { not: null } },
+    select: { id: true, birthDate: true },
+  })) {
+    const birthday = period(person.birthDate!);
+    if (
+      birthday.jd !== today.jd ||
+      birthday.key.slice(5) !== today.key.slice(5)
+    )
+      continue;
+    const id = "birthday:" + today.key.slice(0, 4) + ":" + person.id;
+    if (!(await get(db, "member:" + person.id)) || (await get(db, id)))
+      continue;
+    const { perks } = await summary(db, person.id, now);
+    if (perks.birthday) {
+      await add(db, "birthday", person.id, { value: perks.birthday }, id, now);
+      await award(db, actor, person.id, id, perks.birthday, "هدیه تولد");
+    }
+  }
   const wait = await db.document.findMany({
     where: { kind: "waitlist", state: "active", at: { gte: now } },
   });
+  wait.sort(
+    (a, b) =>
+      (data(b).priority || 0) - (data(a).priority || 0) ||
+      (data(a).queued || 0) - (data(b).queued || 0),
+  );
+  const handled = new Set<string>();
   for (const r of wait) {
     const deviceId = data(r).device;
+    const slotKey = deviceId + ":" + Number(r.at);
+    if (handled.has(slotKey)) continue;
+    handled.add(slotKey);
+    const recent = await db.job.findFirst({
+      where: {
+        id: { startsWith: "waiting:wait:" + slotKey + ":" },
+        due: { gt: new Date(+now - 15 * 60000) },
+      },
+    });
+    if (recent) continue;
     if (await db.reservationSlot.count({ where: { deviceId, startsAt: r.at } }))
       continue;
     if (

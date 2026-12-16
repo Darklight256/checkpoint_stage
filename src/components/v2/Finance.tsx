@@ -7,7 +7,7 @@ import {
   Tabs,
   Empty,
   Row,
-  states,
+  info,
   date,
   money,
   fa,
@@ -105,6 +105,16 @@ export function Finance() {
               to: ["پایان دلخواه", "", "optional"],
               rate: ["نرخ سالانه در ده‌هزار، اختیاری", "", "optional"],
               rates: ["درصدهای فرضی", "30,40,50,60"],
+              futureOwner: [
+                "پیش‌بینی مالک مانند ۱۴۱۰/۱/۱ ۵۰۰۰۰ | ۱۴۱۱/۱/۱ -۲۰۰۰",
+                "",
+                "optional",
+              ],
+              futureProject: [
+                "پیش‌بینی پروژه به همان ترتیب، حداکثر ۱۲ مورد",
+                "",
+                "optional",
+              ],
               terminal: ["ارزش پایانی مالک پس از بدهی", "", "optional"],
               capital: ["سرمایه عملیاتی آغاز دوره", "", "optional"],
               fixed: ["هزینه ثابت دوره", "", "optional"],
@@ -166,6 +176,39 @@ export function Finance() {
           ))}
         </Box>
       )}
+      {tab === "صورت مالی" && (
+        <Box title="تطبیق ردیف‌های بدون سند متناظر">
+          <p>
+            بر مبنای تاریخ صدور فاکتور و پرداخت هزینه. این ردیف‌ها به صورت مالی
+            اضافه نشده‌اند. برای تأیید، اسناد دستی و فایل ورودی را هم بررسی
+            کنید.
+          </p>
+          <Stats
+            items={{
+              "فاکتور تسویه‌شده با پرداخت منطبق": money(v.legacy.revenue),
+              "هزینه پیشین": money(v.legacy.expenses),
+              "ردیف کنارگذاشته‌شده": fa(v.legacy.review),
+            }}
+          />
+          <details>
+            <summary>جزئیات ردیف‌ها</summary>
+            {v.legacy.bills.map((r: Row) => (
+              <p key={r.id}>
+                <a href={"/sessions/" + r.session}>
+                  {date(r.at)} • {r.code} • {money(r.amount)}{" "}
+                  {!r.verified && "• نیاز به بررسی"}
+                </a>
+              </p>
+            ))}
+            {v.legacy.costs.map((r: Row) => (
+              <p key={r.id}>
+                {date(r.paidAt)} • {r.title} • {money(r.amount)}{" "}
+                {!r.verified && "• نیاز به بررسی"}
+              </p>
+            ))}
+          </details>
+        </Box>
+      )}
       {tab === "سند جدید" && (
         <>
           <Box title="ثبت سند • تومان">
@@ -223,11 +266,57 @@ export function Finance() {
                 <summary>کد دارایی</summary>
                 <QR value={x.id} />
               </details>
+              {x.services.map((r: Row) => (
+                <div key={r.id}>
+                  <p>
+                    {date(r.at)} • {info(r).reason}{" "}
+                    {+new Date(r.at) <= Date.now() && "• سررسید"}
+                  </p>
+                  <Form
+                    fields={{ date: "تاریخ انجام", reason: "شرح و مرجع سرویس" }}
+                    label="ثبت انجام سرویس"
+                    submit={(p) =>
+                      send("completeService", {
+                        ...p,
+                        id: x.id,
+                        service: r.id,
+                        version: r.version,
+                      })
+                    }
+                  />
+                </div>
+              ))}
+              <details>
+                <summary>سوابق دارایی • {x.invoice}</summary>
+                {x.events.map((r: Row) => (
+                  <p key={r.id}>
+                    {date(r.at)} •{" "}
+                    {r.kind === "repair"
+                      ? info(r).reason
+                      : r.kind === "depreciation"
+                        ? "استهلاک " +
+                          money(info(r).value) +
+                          " • " +
+                          fa(info(r).units) +
+                          " واحد"
+                        : info(r).source +
+                          " • فروش " +
+                          money(info(r).resale) +
+                          " • جایگزینی " +
+                          money(info(r).replacement)}
+                  </p>
+                ))}
+              </details>
               {x.disposed ? (
                 "واگذار شده"
               ) : (
                 <details>
                   <summary>عملیات</summary>
+                  <Form
+                    fields={{ date: "موعد سرویس", reason: "شرح سرویس" }}
+                    label="یادآوری سرویس"
+                    submit={(p) => send("scheduleService", { ...p, id: x.id })}
+                  />
                   <Form
                     fields={{ date: "تاریخ شمسی", units: ["واحد مصرف", 1] }}
                     label="ثبت استهلاک ماه"
@@ -278,11 +367,14 @@ export function Finance() {
             />
             <p>
               نرخ و ارزش پایانی، فرض سناریو هستند. ارزش پایانی فقط در جریان مالک
-              اضافه می‌شود. سود اقتصادی با مالیات ثبت‌شده محاسبه می‌شود.
+              در سناریوی مالک در پایان بازه اضافه می‌شود. در صورت چند تغییر
+              علامت یا نبود ریشه قابل تأیید، نرخ بازده داخلی نامشخص است. سود
+              اقتصادی با مالیات ثبت‌شده محاسبه می‌شود.
             </p>
           </Box>
           {["owner", "project"].map((k) => {
-            const s = v[k];
+            const s = v[k],
+              scenario = v.scenarios[k];
             return (
               <Box
                 key={k}
@@ -292,6 +384,34 @@ export function Finance() {
                     : "پروژه • جریان نقدی بدون تأمین مالی"
                 }
               >
+                {scenario && (
+                  <div>
+                    <h3>سناریوی فرضی همراه با جریان‌های واقعی</h3>
+                    {v.future[k].map((x: Row, i: number) => (
+                      <p key={i}>
+                        {date(x.date)} • {money(x.value)}{" "}
+                        {k === "owner" &&
+                          v.terminal != null &&
+                          i === v.future.owner.length - 1 &&
+                          " • ارزش پایانی"}
+                      </p>
+                    ))}
+                    <Stats
+                      items={{
+                        "ارزش فعلی فرضی":
+                          scenario.npv != null ? money(scenario.npv) : null,
+                        "جمع خالص": money(scenario.net),
+                        سرمایه: money(scenario.invested),
+                        بازده: percent(scenario.roi),
+                        "بازده داخلی": percent(scenario.irr),
+                        بازگشت: scenario.payback
+                          ? date(scenario.payback)
+                          : "بازنگشته",
+                      }}
+                    />
+                  </div>
+                )}
+                <h3>عملکرد واقعی</h3>
                 {!s.flows.length ? (
                   <Empty />
                 ) : (

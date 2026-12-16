@@ -36,6 +36,19 @@ export function Checkout({ invoiceId }: { invoiceId: string }) {
           <Form
             key={q.hash}
             fields={{
+              ...(q.group
+                ? {
+                    team: [
+                      "حضور " +
+                        Number(q.group.count).toLocaleString("fa-IR") +
+                        " بازیکن تیم " +
+                        q.group.title +
+                        " و تقسیم مساوی را تأیید می‌کنم",
+                      false,
+                      "check",
+                    ] as [string, boolean, "check"],
+                  }
+                : {}),
               game: ["نام بازی", "", "optional"],
               promo: ["سکه (تومان)", 0],
               paid: ["اعتبار (تومان)", 0],

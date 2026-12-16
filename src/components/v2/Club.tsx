@@ -154,6 +154,43 @@ export function Club() {
       )}
       {tab === "جوایز" && (
         <>
+          {v.member && (
+            <Box title="مزایای سطح من">
+              <Stats
+                items={{
+                  "هدیه تولد مشروط به بودجه": money(v.perks.birthday),
+                  "رزرو زودتر (روز)": fa(v.perks.advanceDays),
+                  "اولویت انتظار": fa(v.perks.priority),
+                  "مهمان در ماه": fa(v.perks.guests),
+                  "ورود مسابقه در ماه": fa(v.perks.entries),
+                }}
+              />
+              {(v.perks.guests > 0 || v.perks.entries > 0) && (
+                <Form
+                  fields={{
+                    type: [
+                      "نوع",
+                      "",
+                      {
+                        ...(v.perks.guests ? { guests: "مهمان" } : {}),
+                        ...(v.perks.entries ? { entries: "ورود مسابقه" } : {}),
+                      },
+                    ],
+                    note: "نام مهمان یا عنوان مسابقه",
+                  }}
+                  label="درخواست از سالن"
+                  submit={(p) => send("perk", p)}
+                />
+              )}
+              {docs("service")
+                .filter((r: Row) => info(r).type)
+                .map((r: Row) => (
+                  <p key={r.id}>
+                    {info(r).title} • {states[r.state]} • {date(r.at)}
+                  </p>
+                ))}
+            </Box>
+          )}
           <Box title="مأموریت‌ها و نشان‌ها">
             {!docs("rule").length && <Empty />}
             {v.docs
@@ -163,7 +200,23 @@ export function Club() {
               .map((r: Row) => (
                 <p key={r.id}>
                   {info(r).title} • {fa(info(r).amount)} • {states[r.state]}{" "}
+                  {r.kind === "rule" && (
+                    <span className="block">
+                      از {date(r.at)} • {fa(info(r).from)} تا {fa(info(r).to)} •
+                      ظرفیت {fa(info(r).stock)}{" "}
+                      {info(r).kind === "coins" &&
+                        (info(r).guaranteed
+                          ? "• بودجه رزرو شده"
+                          : "• صدور وابسته به بودجه آزاد است")}
+                    </span>
+                  )}
                   {r.until && date(r.until)}
+                  {r.kind === "minutes" && r.state === "active" && (
+                    <span className="block break-all">
+                      شناسه تسویه <bdi>{r.id}</bdi> • مانده{" "}
+                      {fa(info(r).remaining ?? info(r).amount)} دقیقه
+                    </span>
+                  )}
                 </p>
               ))}
           </Box>
@@ -227,7 +280,7 @@ export function Club() {
                   "",
                   {
                     "": "مشاهده",
-                    تمدید: "تمدید",
+                    تمدید: "درخواست تمدید بازی بدون رزرو",
                     کمک: "کمک",
                     تقسیم: "تقسیم",
                     منو: "منو",
@@ -242,6 +295,40 @@ export function Club() {
                 <p>
                   {fa(station.minutes)} دقیقه • {money(station.total)}
                 </p>
+                {station.extension && (
+                  <button
+                    className="btn-primary"
+                    onClick={() =>
+                      send(
+                        "station",
+                        {
+                          device: station.device,
+                          extend: station.extension.hash,
+                          nonce: crypto.randomUUID(),
+                        },
+                        () => detail(undefined),
+                      )
+                    }
+                  >
+                    درخواست تمدید یک ساعت با برآورد{" "}
+                    {money(station.extension.price)}
+                  </button>
+                )}
+                {station.combos.map((r: Row) => (
+                  <button
+                    key={r.id}
+                    className="btn-secondary"
+                    onClick={() =>
+                      send(
+                        "requestCombo",
+                        { ...ver(r), price: r.price, session: station.session },
+                        () => detail(undefined),
+                      )
+                    }
+                  >
+                    درخواست {r.title} • {r.names.join(" و ")} • {money(r.price)}
+                  </button>
+                ))}
                 {station.menu.map((m: Row) => (
                   <p key={m.name}>
                     {m.name} • {money(m.price)}
@@ -286,6 +373,76 @@ export function Club() {
               label="پیوستن"
               submit={(p) => send("accept", p)}
             />
+          </Box>
+          <Box title="رزرو گروهی و سهم بازی">
+            <a className="text-brand" href="/reserve">
+              رزرو چندنفره سالن
+            </a>
+            <p>
+              کاپیتان می‌تواند رزرو قطعی خود را به تیم پیشنهاد کند. هر بازیکن
+              حاضر باید سهم مساوی خود را جداگانه تأیید کند. پرداخت فقط با اجازه
+              پرداخت‌کننده انجام می‌شود.
+            </p>
+            {v.bookings.length > 0 &&
+              v.teams.some((t: Row) => t.owner === v.id) && (
+                <Form
+                  fields={{
+                    reservation: [
+                      "رزرو",
+                      "",
+                      Object.fromEntries(
+                        v.bookings.map((b: Row) => [
+                          b.id,
+                          b.device.label +
+                            " • " +
+                            new Date(b.scheduledFor).toLocaleString("fa-IR", {
+                              timeZone: "Asia/Tehran",
+                            }),
+                        ]),
+                      ),
+                    ],
+                    team: [
+                      "تیم",
+                      "",
+                      Object.fromEntries(
+                        v.teams
+                          .filter((t: Row) => t.owner === v.id)
+                          .map((t: Row) => [t.id, info(t).title]),
+                      ),
+                    ],
+                  }}
+                  label="دعوت از تیم"
+                  submit={(p) => send("shareBooking", p)}
+                />
+              )}
+            {!v.groups.length && <Empty />}
+            {v.groups.map((b: Row) => (
+              <div className="space-y-2 border-t pt-2" key={b.id}>
+                <p>
+                  {info(v.teams.find((t: Row) => t.id === b.team)).title} •{" "}
+                  {b.device.label} •{" "}
+                  {new Date(b.scheduledFor).toLocaleString("fa-IR", {
+                    timeZone: "Asia/Tehran",
+                  })}
+                </p>
+                <p>
+                  {fa(b.count)} از {fa(b.numberOfPlayers)} نفر
+                </p>
+                <button
+                  className="btn-secondary"
+                  disabled={!b.accepted && b.count >= b.numberOfPlayers}
+                  onClick={() =>
+                    send("joinBooking", {
+                      reservation: b.id,
+                      version: b.version,
+                      accept: !b.accepted,
+                    })
+                  }
+                >
+                  {b.accepted ? "انصراف از سهم" : "تأیید سهم مساوی من"}
+                </button>
+              </div>
+            ))}
           </Box>
           <Box title="رتبه‌بندی داوطلبانه">
             {v.leaderboard.map((m: Row, i: number) => (

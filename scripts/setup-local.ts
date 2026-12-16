@@ -10,11 +10,12 @@ async function setup() {
       password.length >= 14,
     "پایگاه آزمایشی و رمز قوی لازم است",
   );
+  const worker = process.argv.includes("--worker");
   const user = await prisma.user.create({
     data: {
-      role: "manager",
-      username: "local-review",
-      fullName: "مدیر آزمایش",
+      role: worker ? "worker" : "manager",
+      username: worker ? "local-worker" : "local-review",
+      fullName: worker ? "کارمند آزمایش" : "مدیر آزمایش",
       passwordHash: hashPassword(password),
     },
   });

@@ -11,6 +11,7 @@ import { startTracking, stopTracking, setAuthHandler } from "./location";
 import { drainActions } from "./sync";
 import { estimateSessionTotal } from "./pricing";
 
+const localBuild=(import.meta as ImportMeta & {env:Record<string,string>}).env.VITE_CHECKPOINT_LOCAL==="1"
 const app = document.getElementById("app")!;
 let online = true;
 let view: "devices" | "wallet" | "reservations" | "invoices" = "devices";
@@ -60,7 +61,7 @@ async function boot() {
   if (!token) return renderLogin();
 
   loggedOut = false;
-  await startTracking(onLocation);
+  if(!localBuild)await startTracking(onLocation);
   refreshBootstrap();
   startSyncLoop();
   startRefreshLoop();
@@ -77,7 +78,7 @@ function renderLogin(message?: string) {
     <div class="screen center">
       <div class="logo">C</div>
       <h1>چک‌پوینت کارمند</h1>
-      <p class="muted">برای ثبت موقعیت و کار آفلاین وارد شوید</p>
+      <p class="muted">${localBuild?"نسخه آزمایشی محلی • ورود با حساب آزمایشی کارمند":"برای ثبت موقعیت و کار آفلاین وارد شوید"}</p>
       <input id="u" class="input" placeholder="نام کاربری" autocapitalize="off" />
       <input id="p" class="input" type="password" placeholder="رمز عبور" />
       <button id="go" class="btn primary big">ورود</button>
@@ -100,7 +101,7 @@ async function doLogin() {
   if (!r.ok || !r.token) { err.textContent = "نام کاربری یا رمز اشتباه است"; return; }
   loggedOut = false;
   await store.setSession(r.token, r.user, r.shop);
-  await startTracking(onLocation);
+  if(!localBuild)await startTracking(onLocation);
   await refreshBootstrap();
   startSyncLoop();
   startRefreshLoop();
@@ -193,7 +194,7 @@ function renderGate() {
   document.getElementById("retry")!.addEventListener("click", async () => {
     locationDenied = false;
     await stopTracking();
-    await startTracking(onLocation);
+    if(!localBuild)await startTracking(onLocation);
     render();
   });
 }
@@ -533,6 +534,8 @@ async function paymentSheet(ctx: PaySheetCtx) {
 
     ${boot?.v2&&ctx.invoiceId&&ctx.online?`<details class="card mt"><summary>تسویه باشگاه</summary>
       <label>کد یک‌بار مصرف<input class="input" id="member"></label>
+      <label>شناسه مزیت زمانی یا تخفیف (اختیاری)<input class="input" id="benefitId"></label>
+      <label id="teamLabel" hidden><input type="checkbox" id="teamSplit"> تأیید حضور بازیکنان و تقسیم مساوی تیم</label>
       <button id="quote" class="btn ghost">استعلام</button><div id="benefit" role="status"></div>
       <label>سکه به تومان<input class="input" id="promo" value="0" inputmode="numeric"></label>
       <label>اعتبار نقدی<input class="input" id="principal" value="0" inputmode="numeric"></label>
@@ -581,22 +584,28 @@ async function paymentSheet(ctx: PaySheetCtx) {
     const quote=sheet.querySelector<HTMLButtonElement>("#quote")!
     quote.onclick=async()=>{
       settle.disabled=true
-      const input={token:value("member"),invoiceId:ctx.invoiceId}
+      const input={token:value("member"),invoiceId:ctx.invoiceId,benefit:value("benefitId")}
+      const team=sheet.querySelector<HTMLInputElement>("#teamSplit")!
+      team.checked=false;team.disabled=true
       try{
         const {value:q}=await remote({...input,key:uid(),action:"quote"})
         benefit.textContent=q.tier+" • سقف سکه "+toman(q.limit)+" • اعتبار "+toman(q.credit)+" • مانده "+toman(q.due)
+        sheet.querySelector<HTMLElement>("#teamLabel")!.hidden=!q.group
+        team.disabled=!q.group
+        if(q.group)benefit.textContent+=" • "+q.group.title+" • "+faDigits(q.group.count)+" نفر"
+        sheet.querySelector<HTMLInputElement>("#received")!.value=String(q.due)
         const key=uid()
         settle.disabled=false
         settle.onclick=async()=>{
           settle.disabled=true
           try{
-            await remote({...input,action:"settle",hash:q.hash,promo:value("promo"),paid:value("principal"),cash:value("received"),key})
+            await remote({...input,action:"settle",team:!team.disabled&&team.checked,hash:q.hash,promo:value("promo"),paid:value("principal"),cash:value("received"),key})
             closeModal();await refreshBootstrap()
           }catch(e){benefit.textContent=e instanceof TypeError?"اتصال قطع است":(e as Error).message;settle.disabled=false}
         }
       }catch(e){benefit.textContent=e instanceof TypeError?"اتصال قطع است":(e as Error).message}
     }
-    sheet.querySelector("#member")!.addEventListener("input",()=>{settle.disabled=true})
+    sheet.querySelectorAll("#benefitId,#member").forEach(field=>field.addEventListener("input",()=>{settle.disabled=true}))
   }
   const setMethod = (m: string) => {
     method = m;

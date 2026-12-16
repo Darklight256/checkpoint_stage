@@ -364,12 +364,19 @@ export interface AvailabilityResult {
 // Devices of the platform that have the game, with their hour slots for `date`
 // (default: the first bookable date with a free slot). `customerId` = the viewer,
 // whose own unpaid holds stay selectable.
+async function memberHours(customerId:string|undefined,now:Date){
+ const settings=await getSettings()
+ if(!enabled()||!customerId||!await prisma.document.findUnique({where:{id:"member:"+customerId}}))return settings
+ const {summary}=await import("./v2/club")
+ const {perks}=await summary(prisma,customerId,now)
+ return {...settings,reservationDaysAhead:settings.reservationDaysAhead+perks.advanceDays}
+}
 export async function getAvailability(
   input: { platformId: string; gameId: string; date?: string | null; players?: number | null },
   now: Date = new Date(),
   customerId?: string,
 ): Promise<({ ok: true } & AvailabilityResult) | Fail> {
-  const s = await getSettings();
+  const s = await memberHours(customerId,now);
   await syncReservationStatuses(prisma, now);
   const game = await prisma.game.findFirst({ where: { id: String(input.gameId ?? ""), active: true } });
   if (!game) return fail("بازی انتخاب‌شده در دسترس نیست");
@@ -633,7 +640,7 @@ export async function quoteReservation(
   now: Date = new Date(),
   customerId?: string,
 ): Promise<{ ok: true; quote: ReservationQuote } | Fail> {
-  const s = await getSettings();
+  const s = await memberHours(customerId,now);
   const p = await prepareBooking(prisma, input, s, now, "online", { ownHoldsOf: customerId });
   return p.ok ? { ok: true, quote: toQuote(p.b, s, now) } : p;
 }
@@ -711,7 +718,7 @@ export async function createOnlineReservation(
   now: Date = new Date(),
 ): Promise<{ ok: true; reservationId: string; code: string; next: string } | Fail> {
   if (!customer.fullName.trim()) return fail("لطفاً ابتدا مشخصات خود را تکمیل کنید");
-  const s = await getSettings();
+  const s = await memberHours(customer.id,now);
   await syncReservationStatuses(prisma, now);
   const p = await prepareBooking(prisma, input, s, now, "online", { ownHoldsOf: customer.id });
   if (!p.ok) return p;

@@ -33,6 +33,11 @@ export function Center({ period }: { period?: string }) {
     side: "بوفه، رویداد و اشتراک (نرخ)، بازگشت دوم، دستی، عضویت، نظر، صندوق و وظایف (تومان)",
     tiers: "مرز امتیازها",
     rates: "نرخ سطوح",
+    birthday: "هدیه تولد در هر سطح (تومان سکه)",
+    advanceDays: "روز رزرو زودتر برای هر سطح",
+    priority: "اولویت انتظار هر سطح (عدد بزرگ‌تر زودتر)",
+    guests: "سهمیه مهمان هر سطح در ماه",
+    entries: "سهمیه ورود مسابقه هر سطح در ماه",
     cap: "حد خرج سکه",
     expiry: "عمر سکه به روز",
     window: "دوره امتیاز به روز",
@@ -77,6 +82,14 @@ export function Center({ period }: { period?: string }) {
       {tab === "کارکنان" && <Pay manager />}
       {tab === "باشگاه" && (
         <>
+          {v.reminders.map((r: Row) => (
+            <Box key={r.id} title={"موعد سرویس • " + info(r).title}>
+              <p>
+                {date(r.at)} • {info(r).reason}
+              </p>
+              <button onClick={() => set("مالی")}>پیگیری در بخش دارایی</button>
+            </Box>
+          ))}
           {docs("referral")
             .filter((d: Row) => d.state === "flagged")
             .map((d: Row) => (
@@ -97,6 +110,7 @@ export function Center({ period }: { period?: string }) {
                 "فروش بازی": money(b.sales),
                 سقف: money(b.limit),
                 "صدور خالص": money(b.issued),
+                "رزرو مأموریت‌ها": money(b.reserved),
                 "باقی‌مانده بودجه": money(b.headroom),
                 "مانده فعال": money(b.outstanding),
                 مصرف: money(b.redeemed),
@@ -209,7 +223,8 @@ export function Center({ period }: { period?: string }) {
         <Box title="نسخه جدید سیاست‌ها">
           <p>
             نرخ‌ها بر حسب یک ده‌هزارم، اعداد فهرست با ویرگول و مبلغ‌ها به تومان
-            هستند.
+            هستند. ترتیب سطح‌ها از تازه‌کار تا افسانه‌ای است. عدد صفر مزیت را
+            غیرفعال می‌کند.
           </p>
           <Form
             fields={{
@@ -265,6 +280,15 @@ export function Center({ period }: { period?: string }) {
                 stock: "ظرفیت",
                 start: "شروع شمسی",
                 end: "پایان شمسی",
+                ...(t[3] === "coins"
+                  ? {
+                      guaranteed: [
+                        "تضمین کل ظرفیت از بودجه همین ماه",
+                        false,
+                        "check",
+                      ] as [string, boolean, "check"],
+                    }
+                  : {}),
                 stack: ["ترکیب با پیشنهاد دیگر", false, "check"],
               }}
               label="پیش‌نمایش"
@@ -310,6 +334,16 @@ export function Center({ period }: { period?: string }) {
                 ]),
             )}
           />
+          {preview.simulation && (
+            <Stats
+              items={{
+                "حداکثر دفعات با بودجه قانون": fa(preview.simulation.capacity),
+                "قابل تأمین از بودجه فعلی": fa(preview.simulation.fundable),
+                "رزرو پیشنهادی": money(preview.simulation.hold),
+                "آزاد پس از رزرو": money(preview.simulation.after),
+              }}
+            />
+          )}
           <p>
             {preview.warning} • بودجه آزاد {money(preview.budget.headroom)}
           </p>

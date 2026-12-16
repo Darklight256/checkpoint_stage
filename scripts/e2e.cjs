@@ -99,8 +99,10 @@ async function start() {
     if (id === "boss") {
       for (const [name, text] of [
         ["کارکنان", "کارمند"],
-        ["مالی", "صورت مالی"],
-        ["رشد", "عملیات"],
+        ["مالی", "تطبیق ردیف‌های بدون سند متناظر"],
+        ["دارایی", "سوابق دارایی"],
+        ["سرمایه‌گذاری", "فرض‌های اسمی"],
+        ["رشد", "جذب و بازده باشگاه"],
         ["تنظیمات", "نسخه جدید سیاست‌ها"],
       ]) {
         await page.getByRole("button", { name, exact: true }).first().click();
@@ -161,6 +163,101 @@ async function start() {
     await context.close();
   }
   assert.deepEqual(errors, []);
+  if (process.env.TEST_MOBILE_BUNDLE === "1") {
+    // Exercise the same built web assets as the USB debug build, with a real
+    // worker login. The HTTP transport is routed to this test's server only.
+    const { scryptSync } = require("node:crypto");
+    const pass = randomUUID(),
+      salt = randomUUID();
+    await db.user.update({
+      where: { id: "worker" },
+      data: {
+        passwordHash: salt + ":" + scryptSync(pass, salt, 64).toString("hex"),
+      },
+    });
+    const local = "http://127.0.0.1:3030";
+    const app = await browser.newContext({
+      viewport: { width: 360, height: 800 },
+    });
+    const mobile = await app.newPage();
+    mobile.setDefaultTimeout(7500);
+    const unknown = [];
+    const root = path.resolve("mobile/android/app/src/main/assets/public");
+    await mobile.route("**/*", async (route) => {
+      const req = route.request(),
+        url = new URL(req.url());
+      if (url.origin !== local) {
+        unknown.push(url.origin);
+        return route.abort();
+      }
+      if (url.pathname.startsWith("/api/")) {
+        const response = await app.request.fetch(
+          base + url.pathname + url.search,
+          {
+            method: req.method(),
+            headers: req.headers(),
+            data: req.postDataBuffer() ?? undefined,
+            maxRedirects: 0,
+          },
+        );
+        return route.fulfill({ response });
+      }
+      if (url.pathname === "/" || /^\/assets\/[\w.-]+$/.test(url.pathname))
+        return route.fulfill({
+          path: path.join(
+            root,
+            url.pathname === "/" ? "index.html" : url.pathname,
+          ),
+        });
+      return route.abort();
+    });
+    const returned = await db.payRequest.create({
+      data: {
+        owner: "worker",
+        kind: "expense",
+        state: "returned",
+        amount: 12345,
+        details: "{}",
+      },
+    });
+    await mobile.goto(local + "/");
+    await mobile.locator("#u").fill("worker");
+    await mobile.locator("#p").fill(pass);
+    await mobile.locator("#go").click();
+    await mobile.locator(".station").first().waitFor();
+    assert.equal(await mobile.locator(".station").count(), 5);
+    assert.equal(await mobile.locator(".tab").count(), 4);
+    assert.equal(await mobile.locator("html").getAttribute("dir"), "rtl");
+    await mobile.screenshot({ path: shots + "/android-hall.png" });
+    await mobile.locator('[data-view="reservations"]').click();
+    await mobile.getByText("رزروهای پیش رو").waitFor();
+    await mobile.locator('[data-view="wallet"]').click();
+    await mobile.locator("#withdraw").waitFor();
+    assert(
+      await mobile.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth + 1,
+      ),
+    );
+    await mobile.screenshot({ path: shots + "/android-wallet.png" });
+    const correction = mobile.locator(
+      'form[data-revise="' + returned.id + '"]',
+    );
+    await correction.locator("input").fill("توضیح خرید");
+    await correction.getByText("ارسال اصلاحیه").click();
+    await correction.waitFor({ state: "detached" });
+    const corrected = await db.payRequest.findUniqueOrThrow({
+      where: { id: returned.id },
+    });
+    assert.equal(corrected.state, "pending");
+    assert.equal(JSON.parse(corrected.details).note, "توضیح خرید");
+    await mobile.reload();
+    await mobile.locator(".station").first().waitFor();
+    assert.deepEqual(unknown, []);
+    await app.close();
+    console.log(
+      "PASS Android bundled web assets in Chromium: login, 5 stations, 4 tabs, wallet, expense revision, RTL, reload",
+    );
+  }
   // Isolate the WebView code in a local origin. Route all app traffic to the disposable Next server.
   const c = await browser.newContext({ viewport: { width: 360, height: 800 } });
   const token = randomUUID(),

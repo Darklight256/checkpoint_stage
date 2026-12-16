@@ -1,3 +1,5 @@
+import { makeCombo, requestCombo, finishService } from "./hall";
+import { groupView } from "./groups";
 import { maintain, evaluateCampaign } from "./jobs";
 import { offers } from "./offers";
 import { employment } from "./incentives";
@@ -18,6 +20,7 @@ import {
   get,
   json,
   policy,
+  period,
   revise,
   role,
   str,
@@ -52,18 +55,31 @@ export async function execute(db: DB, a: Actor, action: string, p: Input) {
     ].includes(action)
   )
     return growth(db, a, action, p);
+  if (action === "combo") return makeCombo(db, a, p);
+  if (action === "requestCombo") {
+    role(a, "customer");
+    return requestCombo(db, a.id, p);
+  }
   if (action === "order") return orderDecision(db, a, p);
   if (a.role === "customer") return customer(db, a, action, p);
   role(a, "worker", "manager", "operator");
   if (action === "finish") {
     const d = await get(db, str(p.id));
-    check(d?.kind === "service");
-    return revise(db, d, p.version, "fulfilled");
+    check(
+      d?.kind === "service" &&
+        d.state === "active" &&
+        (!d.until || d.until > new Date()),
+      "درخواست منقضی یا رسیدگی شده است",
+      409,
+    );
+    return finishService(db, a, d, p);
   }
   if (action === "quote") return quote(db, p);
   if (action === "settle") return settle(db, a, p);
   if (
     [
+      "pettyCount",
+      "correctBonus",
       "permission",
       "resubmit",
       "contract",
@@ -101,9 +117,16 @@ export async function execute(db: DB, a: Actor, action: string, p: Input) {
   if (action === "maintenance") return maintain(db, a.id);
   if (action === "evaluate") return evaluateCampaign(db, str(p.id));
   if (
-    ["book", "depreciate", "valuation", "repair", "dispose", "vendor"].includes(
-      action,
-    )
+    [
+      "book",
+      "depreciate",
+      "valuation",
+      "repair",
+      "scheduleService",
+      "completeService",
+      "dispose",
+      "vendor",
+    ].includes(action)
   )
     return finance(db, a, action, p);
   if (["preview", "commit", "undo"].includes(action))
@@ -123,7 +146,19 @@ export async function execute(db: DB, a: Actor, action: string, p: Input) {
   if (action === "refund") return refund(db, a, p);
   if (action === "pause") {
     const d = await get(db, str(p.id));
-    check(d && ["rule", "shop", "campaign", "pass", "offer"].includes(d.kind));
+    check(
+      d &&
+        ["rule", "shop", "campaign", "pass", "offer", "combo"].includes(d.kind),
+    );
+    check(["paused", "active"].includes(d.state), "وضعیت قابل تغییر نیست", 409);
+    if (d.kind === "rule" && d.state === "paused" && data(d).guaranteed)
+      check(
+        d.until &&
+          d.until > new Date() &&
+          data(d).budget <= (await budget(db)).headroom,
+        "مهلت گذشته یا بودجه آزاد کافی نیست",
+        409,
+      );
     return revise(db, d, p.version, d.state === "active" ? "paused" : "active");
   }
   if (action === "shop")
@@ -135,19 +170,47 @@ export async function execute(db: DB, a: Actor, action: string, p: Input) {
     });
   if (action === "policy" || action === "rule") {
     const value = action === "policy" ? config(p) : rule(p);
-    const hash = digest(json([value, p.start]));
+    const funds = await budget(db);
+    const hold = "guaranteed" in value && value.guaranteed ? value.budget : 0;
+    const simulation =
+      "kind" in value && value.kind === "coins"
+        ? {
+            capacity: Math.min(
+              value.stock,
+              Math.floor(value.budget / value.amount),
+            ),
+            fundable: Math.min(
+              value.stock,
+              Math.floor(Math.min(value.budget, funds.headroom) / value.amount),
+            ),
+            hold,
+            after: funds.headroom - hold,
+          }
+        : null;
+    if ("guaranteed" in value && value.guaranteed) {
+      const month = period();
+      check(
+        value.start >= month.start &&
+          value.end <= month.end &&
+          value.end > new Date(),
+        "تضمین فقط در ماه جاری و پیش از پایان قانون مجاز است",
+      );
+    }
+    const hash = digest(json([value, p.start, simulation]));
     const at = day(p.start).toJSDate();
     if (!p.hash)
       return {
         value,
         hash,
-        budget: await budget(db),
+        simulation,
+        budget: funds,
         warning:
           "rates" in value && Math.max(...value.rates) > value.budget
             ? "نرخ سطح از سقف بودجه بیشتر است"
             : "",
       };
     check(hash === p.hash, "دوباره پیش‌نمایش بگیرید", 409);
+    check(hold <= funds.headroom, "بودجه آزاد برای رزرو تعهد کافی نیست", 409);
     return add(
       db,
       action,
@@ -231,15 +294,29 @@ export async function view(db: DB, a: Actor, p: Input) {
       devices,
       teams,
       teamStatus,
+      ...(await groupView(
+        db,
+        id,
+        teams.map((t) => t.id),
+      )),
       leaderboard: leaderboard.sort((x, y) => y.xp - x.xp).slice(0, 20),
-      docs: docs.map((d) => {
-        const value = data(d);
-        if (d.kind === "rule") {
-          delete value.budget;
-          delete value.audience;
-        }
-        return { ...d, data: json(value), owner: undefined };
-      }),
+      docs: docs
+        .filter(
+          (d) =>
+            d.kind !== "rule" ||
+            (d.until &&
+              d.until > new Date() &&
+              data(d).stock > 0 &&
+              (data(d).kind !== "coins" || data(d).budget >= data(d).amount)),
+        )
+        .map((d) => {
+          const value = data(d);
+          if (d.kind === "rule") {
+            delete value.budget;
+            delete value.audience;
+          }
+          return { ...d, data: json(value), owner: undefined };
+        }),
       ...(await summary(db, id)),
       history: await db.saleShare.findMany({
         where: { member: id },
@@ -254,7 +331,11 @@ export async function view(db: DB, a: Actor, p: Input) {
   }
   role(a, "manager", "worker", "operator");
   const orders = await db.document.findMany({
-    where: { kind: { in: ["order", "service"] }, state: "active" },
+    where: {
+      kind: { in: ["order", "service"] },
+      state: "active",
+      OR: [{ until: null }, { until: { gt: new Date() } }],
+    },
   });
   if (p.section === "checkout") return { available: true };
   const staff = {
@@ -276,6 +357,10 @@ export async function view(db: DB, a: Actor, p: Input) {
     };
   return {
     ...staff,
+    reminders: await db.document.findMany({
+      where: { kind: "assetService", state: "active", at: { lte: new Date() } },
+      orderBy: { at: "asc" },
+    }),
     templates,
     budget: await budget(db),
     policy: await policy(db),

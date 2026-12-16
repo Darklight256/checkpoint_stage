@@ -196,7 +196,21 @@ export async function outlook(
       samples: b.count,
       occupancy: b.used / b.available,
     }));
-  return { date: date.toJSDate(), bands };
+  const candidate = bands
+    .filter((b) => b.occupancy < 0.25 && b.samples >= 4)
+    .sort((a, b) => a.occupancy - b.occupancy)[0];
+  return {
+    date: date.toJSDate(),
+    bands,
+    suggestion: candidate
+      ? {
+          start: date.toISODate(),
+          end: date.plus({ days: 1 }).toISODate(),
+          from: candidate.hour,
+          to: candidate.hour + 1,
+        }
+      : null,
+  };
 }
 export async function crm(db: DB) {
   const cfg = await policy(db);
@@ -384,11 +398,23 @@ export async function growth(db: DB, a: Actor, action: string, p: Input) {
       where: { id: str(p.device), active: true },
     });
     check(slot > local(), "زمان گذشته است");
+    const { summary } = await import("./club");
+    const { perks } = await summary(db, a.id);
+    const cfg = await policy(db);
+    check(
+      slot.hour >= cfg.open && slot.hour < cfg.close,
+      "خارج از ساعت فعالیت",
+    );
     return add(
       db,
       "waitlist",
       a.id,
-      { device: device.id, title: device.label },
+      {
+        device: device.id,
+        title: device.label,
+        priority: perks.priority,
+        queued: Date.now(),
+      },
       "wait:" + device.id + ":" + slot.toMillis() + ":" + a.id,
       slot.toJSDate(),
     );
@@ -592,7 +618,15 @@ export async function growthView(db: DB, p: Input) {
   const docs = await db.document.findMany({
     where: {
       kind: {
-        in: ["campaign", "shift", "stock", "outage", "holiday", "waitlist"],
+        in: [
+          "campaign",
+          "shift",
+          "stock",
+          "outage",
+          "holiday",
+          "waitlist",
+          "combo",
+        ],
       },
     },
     orderBy: { at: "desc" },
@@ -617,6 +651,7 @@ export async function growthView(db: DB, p: Input) {
     cohorts.set(customer.cohort, row);
   }
   return {
+    review: await performanceReview(db, p, customers),
     cohorts: Array.from(cohorts, ([month, row]) => ({ month, ...row })),
     outlook: await outlook(db),
     customers,
@@ -627,5 +662,83 @@ export async function growthView(db: DB, p: Input) {
     repeat: customers.length
       ? customers.filter((c) => c.frequency >= 2).length / customers.length
       : null,
+  };
+}
+
+async function performanceReview(
+  db: DB,
+  p: Input,
+  customers: Awaited<ReturnType<typeof crm>>,
+) {
+  const span = range(p);
+  const acquired = customers.filter(
+    (c) =>
+      c.history.length &&
+      c.history[0].at >= span.gte &&
+      c.history[0].at < span.lt,
+  ).length;
+  const aggregate = await db.journalLine.aggregate({
+    where: {
+      account: "expense:marketing",
+      entry: { status: "posted", at: span },
+    },
+    _sum: { amount: true },
+  });
+  const marketing =
+    aggregate._sum.amount == null ? null : num(aggregate._sum.amount);
+  const liability = -num(
+    (
+      await db.journalLine.aggregate({
+        where: {
+          account: { startsWith: "promo:" },
+          entry: { status: "posted", at: { lt: span.lt } },
+        },
+        _sum: { amount: true },
+      })
+    )._sum.amount ?? 0,
+  );
+  const rewards =
+    (await balance(db, "reward", span)) +
+    (await balance(db, "rewardExpired", span));
+  const cost =
+    p.overhead != null && p.overhead !== ""
+      ? rewards + num(p.overhead, 0)
+      : null;
+  const roi =
+    cost != null && cost > 0 && p.incremental != null && p.incremental !== ""
+      ? (num(p.incremental) - cost) / cost
+      : null;
+  const canceled = await db.reservation.groupBy({
+    by: ["customerId"],
+    where: { customerId: { not: null }, status: "canceled", canceledAt: span },
+    _count: true,
+  });
+  const refunds = await db.journalEntry.findMany({
+    where: { action: { startsWith: "refund:" }, at: span },
+    select: {
+      id: true,
+      at: true,
+      source: true,
+      reason: true,
+      lines: { select: { amount: true } },
+    },
+    orderBy: { at: "desc" },
+  });
+  return {
+    acquired,
+    marketing,
+    liability,
+    rewards,
+    cost,
+    roi,
+    cac:
+      acquired && marketing != null && marketing >= 0
+        ? marketing / acquired
+        : null,
+    cancellations: canceled.filter((r) => r._count >= 2),
+    refunds: refunds.map(({ lines, ...x }) => ({
+      ...x,
+      amount: lines.reduce((s, l) => s + Math.max(0, num(l.amount)), 0),
+    })),
   };
 }

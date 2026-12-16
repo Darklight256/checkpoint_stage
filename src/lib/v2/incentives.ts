@@ -18,6 +18,7 @@ import {
   revise,
 } from "./core";
 import { priceSession } from "../session-pricing";
+import { settledLegacy } from "./history";
 import { capacity } from "./growth";
 
 export const sideRates = [
@@ -84,7 +85,9 @@ export async function baselineDraft(db: DB, owner: string, when: Date) {
         tariff: true,
         device: true,
         pauses: true,
-        invoice: true,
+        invoice: {
+          include: { payments: { select: { status: true, amount: true } } },
+        },
         reservation: true,
       },
     });
@@ -93,7 +96,14 @@ export async function baselineDraft(db: DB, owner: string, when: Date) {
     const versions = new Set<string>();
     for (const s of sessions) {
       const inv = s.invoice!,
-        d = data(await get(db, "sale:" + inv.id));
+        sale = await get(db, "sale:" + inv.id),
+        d = sale
+          ? data(sale)
+          : settledLegacy(inv) &&
+              Number.isSafeInteger(s.menuTotal) &&
+              inv.totalAmount > s.menuTotal
+            ? { net: inv.totalAmount - s.menuTotal, refunded: 0, promo: 0 }
+            : {};
       if (
         s.reservation?.depositIsTest ||
         !s.tariff.active ||

@@ -14,6 +14,8 @@ import {
   ver,
   useApi,
 } from "./common";
+const monthLabel = (key: string) =>
+  key.replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]).replace("-", "/");
 export function Pay({ manager = false }: { manager?: boolean }) {
   const [draft, show] = useState<Row>();
   const [owner, pick] = useState(""),
@@ -28,6 +30,7 @@ export function Pay({ manager = false }: { manager?: boolean }) {
   const categories: Row = {
     utility: "قبوض",
     inventory: "موجودی",
+    asset: "دارایی",
     repairs: "تعمیر",
     other: "سایر",
   };
@@ -50,6 +53,34 @@ export function Pay({ manager = false }: { manager?: boolean }) {
   return (
     <main className="space-y-4 text-sm">
       {status}
+      {!manager && v.orders.length > 0 && (
+        <Box title="درخواست‌های سالن">
+          {v.orders.map((d: Row) => (
+            <details key={d.id}>
+              <summary>
+                {info(d).station} {info(d).title}
+              </summary>
+              <button
+                className="btn-primary"
+                onClick={() =>
+                  send(d.kind === "order" ? "order" : "finish", ver(d))
+                }
+              >
+                تأیید و انجام
+              </button>
+              {d.kind === "service" && (
+                <Form
+                  fields={{ reason: "دلیل رد" }}
+                  label="رد درخواست"
+                  submit={(p) =>
+                    send("finish", { ...ver(d), ...p, reject: true })
+                  }
+                />
+              )}
+            </details>
+          ))}
+        </Box>
+      )}
       {manager && (
         <Box title="کارمند">
           <select
@@ -83,7 +114,11 @@ export function Pay({ manager = false }: { manager?: boolean }) {
       )}
       {w && (
         <>
-          <Box title={"فیش " + w.key + " • " + (w.closed ? "بسته" : "موقت")}>
+          <Box
+            title={
+              "فیش " + monthLabel(w.key) + " • " + (w.closed ? "بسته" : "موقت")
+            }
+          >
             <Form
               fields={{ date: ["تاریخ شمسی فیش", when, "optional"] }}
               label="نمایش دوره"
@@ -108,6 +143,36 @@ export function Pay({ manager = false }: { manager?: boolean }) {
                 "تنخواه در بررسی": money(w.reserved),
               }}
             />
+            {w.countDue && (
+              <p className="text-warning">زمان شمارش هفتگی تنخواه رسیده است.</p>
+            )}
+            {w.lastCount && (
+              <p>
+                آخرین شمارش {date(w.lastCount.at)} • مغایرت{" "}
+                {money(info(w.lastCount).difference)} • {info(w.lastCount).note}
+              </p>
+            )}
+            {!manager && (
+              <details>
+                <summary>شمارش تنخواه</summary>
+                <Form
+                  fields={{
+                    actual: "مبلغ واقعی باقی‌مانده (تومان)",
+                    note: ["علت مغایرت", "", "optional"],
+                  }}
+                  label="ثبت شمارش"
+                  submit={(p) => send("pettyCount", p)}
+                />
+              </details>
+            )}
+            {w.estimate && (
+              <p>
+                {w.estimate.next
+                  ? "تا پله بعد " + money(w.base + w.estimate.next - w.sales)
+                  : "بالاترین پله فروش"}{" "}
+                • مبنا {money(w.base)}
+              </p>
+            )}
             {w.low && <p className="text-warning">تنخواه زیر حد هشدار است.</p>}
             <details>
               <summary>جزئیات محاسبه و گردش</summary>
@@ -158,8 +223,8 @@ export function Pay({ manager = false }: { manager?: boolean }) {
                   <div>
                     {draft.months.map((m: Row) => (
                       <p key={m.key}>
-                        {m.key} • {fa(m.samples)} نمونه • حذف {fa(m.excluded)} •{" "}
-                        {fa(m.hours)} ساعت •{" "}
+                        {monthLabel(m.key)} • {fa(m.samples)} نمونه • حذف{" "}
+                        {fa(m.excluded)} • {fa(m.hours)} ساعت •{" "}
                         {m.normalized ? money(m.normalized) : "ناقص"}
                       </p>
                     ))}
@@ -381,8 +446,29 @@ export function Pay({ manager = false }: { manager?: boolean }) {
               {r.kind === "expense" && (
                 <p>
                   تنخواه {money(r.petty)} • شخصی {money(r.amount - r.petty)}{" "}
+                  {!!d.gap && (
+                    <span className="text-warning">
+                      {" "}
+                      • در انتظار تأمین تنخواه {money(d.gap)}{" "}
+                    </span>
+                  )}
                   {d.exception && "• استثنا، ثبت علت الزامی است"}
                 </p>
+              )}
+              {r.kind === "commission" && r.state === "paid" && (
+                <>
+                  <p>پاداش پس از اصلاح {money(d.corrected ?? r.amount)}</p>
+                  {manager && (
+                    <Form
+                      fields={{
+                        total: "مبلغ نهایی پاداش (تومان)",
+                        reason: "علت تغییر",
+                      }}
+                      label="ثبت اختلاف با سند قبلی"
+                      submit={(p) => send("correctBonus", { ...p, ...ver(r) })}
+                    />
+                  )}
+                </>
               )}
               {[d.image, d.proof].filter(Boolean).map((id) => (
                 <a
@@ -418,12 +504,20 @@ export function Pay({ manager = false }: { manager?: boolean }) {
                           }
                         : { cancel: "لغو پرداخت نشده" },
                     ],
+                    ...(d.category === "asset" && r.kind === "expense"
+                      ? Object.fromEntries(
+                          [
+                            ["title", "نام دارایی"],
+                            ["serial", "سریال"],
+                            ["life", "عمر به ماه"],
+                            ["residual", "ارزش اسقاط (تومان)"],
+                          ].map(([k, t]) => [k, [t, "", "optional"]]),
+                        )
+                      : {}),
                     reason: "دلیل تصمیم",
                   }}
                   label="ثبت تصمیم"
-                  submit={(p) =>
-                    send(p.action, { reason: p.reason, ...ver(r) })
-                  }
+                  submit={(p) => send(p.action, { ...p, ...ver(r) })}
                 />
               )}
               {!manager && r.state === "returned" && (
@@ -486,7 +580,8 @@ export function Pay({ manager = false }: { manager?: boolean }) {
                 "مغایرت تنخواه " +
                 names[d.owner] +
                 " • " +
-                money(info(d).amount)
+                money(info(d).amount) +
+                (info(d).gap ? " • کسری بررسی‌نشده " + money(info(d).gap) : "")
               }
             >
               <Form

@@ -59,3 +59,27 @@
 ```
 
 نسخه پیشنهادی سیاست، قانون و پیام را ابتدا بدون `hash` و سپس همان داده را با کلید جدید و هش پیش‌نمایش بفرستید. برای مرور کامل فرمان‌ها به [مسیریاب](../../src/lib/v2/service.ts)، [اعتبارسنجی](../../src/lib/v2/core.ts) و [آزمون اجرایی](../../scripts/acceptance.ts) مراجعه کنید.
+
+## تکمیل گردش گروه، سالن و تنخواه
+
+کاپیتان با `shareBooking` فهرست را می‌سازد. هر عضو با نسخه جاری رضایت یا انصراف را ثبت می‌کند. در تسویه گروهی، `team=true` و حالت مساوی را همراه کد پرداخت‌کننده و هش آخرین استعلام بفرستید. موافقت با تقسیم بازی مجوز خرج کیف دیگری ایجاد نمی‌کند.
+
+```jsonl
+{"action":"shareBooking","key":"demo-share-01","reservation":"<reservation>","team":"<team>"}
+{"action":"joinBooking","key":"demo-join-01","reservation":"<reservation>","accept":true,"version":1}
+{"action":"perk","key":"demo-guest-01","type":"guests","note":"مهمان"}
+{"action":"combo","key":"demo-combo-01","title":"میان‌وعده","first":"<item1>","second":"<item2>","price":25000}
+{"action":"requestCombo","key":"demo-order-02","id":"<combo>","version":1,"price":25000,"session":"<session>"}
+{"action":"station","key":"demo-extend-01","device":"<device>","extend":"<extension.hash>","nonce":"<uuid>"}
+{"action":"finish","key":"demo-finish-01","id":"<service>","version":1}
+{"action":"pettyCount","key":"demo-count-01","actual":410000,"note":"علت اختلاف"}
+{"action":"correctBonus","key":"demo-bonus-01","id":"<commission>","version":2,"total":150000,"reason":"مرجع اصلاح مبلغ دوره"}
+{"action":"scheduleService","key":"demo-due-01","id":"<asset>","date":"<date>","reason":"بازبینی دوره‌ای"}
+{"action":"completeService","key":"demo-done-01","id":"<asset>","date":"<date>","service":"<reminder>","version":1,"reason":"شرح سرویس"}
+```
+
+برای `combo` مدیر ابتدا پیش‌نمایش گرفته و سپس همان درخواست با هش و کلید تازه ثبت می‌شود. `station` بدون پارامتر تمدید ابتدا ظرفیت، بسته‌های فعال و در صورت امکان قیمت تمدید را می‌دهد. کارمند از `finish` با `reject=true` و `reason` برای رد درخواست استفاده می‌کند. در خرید دارایی، هنگام `approve` عنوان، عمر و ارزش اسقاط را در `title`، `life` و `residual` درج کنید.
+
+در پیش‌نمایش قانون سکه‌ای، `guaranteed=true` به بودجه دقیقاً برابر تعداد ضرب در مبلغ و بازه‌ای محدود به ماه جاری نیاز دارد. ستون `simulation` سقف ظرفیت، تعداد قابل تأمین، ذخیره مورد نیاز و مانده را نشان می‌دهد. هنگام فعال‌سازی بودجه دوباره خوانده می‌شود. توقف، ذخیره مصرف‌نشده را آزاد می‌کند. فعال‌سازی مجدد به اعتبار زمانی و بودجه کافی وابسته است.
+
+در گزارش `section=finance` پارامترهای `futureOwner` و `futureProject` رشته تاریخ و مبلغ با جداکننده `|` هستند. مقایسه قدیمی در `legacy` و نتیجه فرضی در `scenarios` جدا از عملکرد واقعی است. در `section=growth` دو فرض `incremental` و `overhead` برای برآورد بازده در `review` استفاده می‌شوند. مقادیر گزارش را با `URLSearchParams` رمزگذاری کنید و اطلاعات شخصی در پارامترهای گزارش ننویسید.

@@ -213,6 +213,11 @@ export async function wallet(
 export const defaults = {
   tiers: [0, 100, 250, 500, 1000, 2000],
   rates: [100, 200, 300, 400, 500, 600],
+  birthday: [0, 0, 0, 0, 0, 0],
+  advanceDays: [0, 0, 0, 0, 0, 0],
+  priority: [0, 0, 0, 0, 0, 0],
+  guests: [0, 0, 0, 0, 0, 0],
+  entries: [0, 0, 0, 0, 0, 0],
   cap: 2000,
   expiry: 30,
   window: 90,
@@ -247,7 +252,17 @@ export function config(input: Input) {
       const arr = digits(v)
         .split(/[,،]/)
         .map((s, i) =>
-          num(s, 0, k === "tiers" || (k === "side" && i > 2) ? 1e8 : 10000),
+          num(
+            s,
+            0,
+            k === "advanceDays"
+              ? 30
+              : k === "entries" || k === "guests"
+                ? 100
+                : k === "tiers" || k === "birthday" || (k === "side" && i > 2)
+                  ? 1e8
+                  : 10000,
+          ),
         );
       check(
         arr.length === old.length &&

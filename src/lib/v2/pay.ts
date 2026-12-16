@@ -1,4 +1,5 @@
 import { incentiveMetrics, baselineDraft } from "./incentives";
+import { register } from "./finance";
 import sharp from "sharp";
 import {
   DB,
@@ -131,6 +132,10 @@ export async function slip(db: DB, owner: string, when = new Date()) {
     .reduce((s, x) => s + x.net - x.refunded, 0);
   const base = data(await get(db, "baseline:" + owner + ":" + key)).amount;
   const estimate = base ? commission(sales, base, cfg.brackets) : null;
+  const lastCount = await db.document.findFirst({
+    where: { kind: "pettyCount", owner },
+    orderBy: { at: "desc" },
+  });
   const side = await incentiveMetrics(db, owner, when);
   return {
     owner,
@@ -149,7 +154,7 @@ export async function slip(db: DB, owner: string, when = new Date()) {
       ? Math.ceil(Math.max(0, base - sales) / (days - jd + 1))
       : null,
     posted: total("salary"),
-    bonus: total("commission"),
+    bonus: total("commission") + total("commissionCorrection"),
     reimburse: total("expense"),
     paid: -entries
       .filter((l) => l.entry.action === "payout")
@@ -158,6 +163,8 @@ export async function slip(db: DB, owner: string, when = new Date()) {
     held,
     petty,
     reserved: await balance(db, "reserve:" + owner),
+    lastCount,
+    countDue: !lastCount || local(lastCount.at).plus({ days: 7 }) <= local(),
     low: petty < cfg.alert,
     entries,
     closed: !!(await get(db, "close:" + owner + ":" + key)),
@@ -186,6 +193,71 @@ async function pendingFund(db: DB, owner: string) {
 }
 export async function payroll(db: DB, a: Actor, action: string, p: Input) {
   const cfg = await policy(db);
+  if (action === "pettyCount") {
+    role(a, "worker");
+    const actual = num(p.actual, 0),
+      expected = await balance(db, "petty:" + a.id);
+    return add(db, "pettyCount", a.id, {
+      actual,
+      expected,
+      difference: actual - expected,
+      note: actual !== expected ? str(p.note) : "",
+    });
+  }
+  if (action === "correctBonus") {
+    role(a, "manager");
+    const r = await db.payRequest.findUnique({ where: { id: str(p.id) } });
+    check(
+      r &&
+        r.kind === "commission" &&
+        r.state === "paid" &&
+        a.id !== r.owner &&
+        r.version === num(p.version),
+      "پاداش تأییدشده با نسخه معتبر لازم است",
+      409,
+    );
+    const details = JSON.parse(r.details),
+      total = num(p.total, 0),
+      delta = total - (details.corrected ?? num(r.amount)),
+      reason = str(p.reason);
+    check(delta !== 0, "مبلغ تغییر نکرده است");
+    const entry = await db.journalEntry.findUniqueOrThrow({
+      where: { source_action: { source: r.id, action: "commission" } },
+    });
+    await post(
+      db,
+      a.id,
+      r.id + ":" + r.version,
+      "commissionCorrection",
+      reason,
+      { "expense:commission": delta, ["pay:" + r.owner]: -delta },
+      new Date(),
+      entry.policy,
+      entry.id,
+    );
+    await db.payRequest.update({
+      where: { id: r.id, version: r.version },
+      data: {
+        version: { increment: 1 },
+        details: json({ ...details, corrected: total }),
+      },
+    });
+    await add(db, "decision", r.owner, {
+      request: r.id,
+      actor: a.id,
+      state: "corrected",
+      reason,
+      delta,
+      total,
+    });
+    await notify(
+      db,
+      "correction:" + r.id + ":" + r.version,
+      r.owner,
+      "تعدیل پاداش " + delta.toLocaleString("fa-IR") + " تومان",
+    );
+    return { total, delta };
+  }
   if (
     ["contract", "baseline", "salary", "bonus", "adjust", "resolve"].includes(
       action,
@@ -231,11 +303,17 @@ export async function payroll(db: DB, a: Actor, action: string, p: Input) {
         row?.kind === "case" && row.owner === owner && row.state === "active",
       );
       const amount = data(row).amount;
-      await post(db, a.id, row.id, "return", str(p.reason), {
-        ["reserve:" + owner]: -amount,
-        ["petty:" + owner]: amount,
+      const reason = str(p.reason);
+      if (amount)
+        await post(db, a.id, row.id, "return", str(p.reason), {
+          ["reserve:" + owner]: -amount,
+          ["petty:" + owner]: amount,
+        });
+      return revise(db, row, p.version, "closed", {
+        ...data(row),
+        resolution: reason,
+        actor: a.id,
       });
-      return revise(db, row, p.version, "closed");
     }
     if (action === "adjust") {
       const n = num(p.amount);
@@ -340,6 +418,7 @@ export async function payroll(db: DB, a: Actor, action: string, p: Input) {
           "repairs",
           "marketing",
           "internet",
+          "asset",
           "inventory",
           "other",
           "game",
@@ -364,6 +443,7 @@ export async function payroll(db: DB, a: Actor, action: string, p: Input) {
           "repairs",
           "marketing",
           "internet",
+          "asset",
           "inventory",
           "other",
           "game",
@@ -396,15 +476,19 @@ export async function payroll(db: DB, a: Actor, action: string, p: Input) {
         !!details.mismatch ||
         (amount > cfg.threshold && !details.permission);
       if (petty) {
-        check(
-          (await balance(db, "petty:" + owner)) >= petty,
-          "تنخواه کافی نیست، کسری را با مدیر بررسی کنید",
-          409,
+        const covered = Math.min(
+          petty,
+          Math.max(0, await balance(db, "petty:" + owner)),
         );
-        await post(db, owner, id, "reserve", "رزرو تنخواه", {
-          ["petty:" + owner]: -petty,
-          ["reserve:" + owner]: petty,
-        });
+        if (covered < petty) {
+          details.gap = petty - covered;
+          details.exception = true;
+        }
+        if (covered)
+          await post(db, owner, id, "reserve", "رزرو تنخواه", {
+            ["petty:" + owner]: -covered,
+            ["reserve:" + owner]: covered,
+          });
       }
     } else {
       const w = await slip(db, owner);
@@ -455,6 +539,7 @@ export async function payroll(db: DB, a: Actor, action: string, p: Input) {
     if (p.image) details.image = await evidence(db, owner, p.image);
     details.note = str(p.note);
     details.exception =
+      !!details.gap ||
       !details.image ||
       !!details.mismatch ||
       (n > cfg.threshold && !details.permission);
@@ -557,7 +642,12 @@ export async function payroll(db: DB, a: Actor, action: string, p: Input) {
     if (action === "return")
       check(kind === "expense", "فقط مستندات خرید را می‌توان برگشت داد");
     if (petty && action !== "return")
-      await add(db, "case", owner, { amount: petty, request: id, reason });
+      await add(db, "case", owner, {
+        amount: petty - (details.gap || 0),
+        gap: details.gap || 0,
+        request: id,
+        reason,
+      });
     state =
       action === "cancel"
         ? "canceled"
@@ -573,10 +663,26 @@ export async function payroll(db: DB, a: Actor, action: string, p: Input) {
     state = "approved";
     if (kind === "expense") {
       if (details.exception) str(reason);
-      const category =
-        details.category === "inventory"
-          ? "inventory"
-          : "expense:" + details.category;
+      if (details.gap) {
+        check(
+          (await balance(db, "petty:" + owner)) >= details.gap,
+          "ابتدا شارژ مستند تنخواه یا اصلاح خرید لازم است",
+          409,
+        );
+        await post(db, a.id, id, "cover", reason, {
+          ["petty:" + owner]: -details.gap,
+          ["reserve:" + owner]: details.gap,
+        });
+        details.covered = details.gap;
+        delete details.gap;
+      }
+      if (details.category === "asset") {
+        const record = await register(db, id, p, r.at, n);
+        details.asset = record.id;
+      }
+      const category = ["inventory", "asset"].includes(details.category)
+        ? details.category
+        : "expense:" + details.category;
       await post(db, a.id, id, "expense", reason || "تأیید خرید", {
         [category]: n,
         ["reserve:" + owner]: -petty,
@@ -631,7 +737,10 @@ export async function workplace(db: DB, a: Actor, p: Input) {
     orderBy: { at: "desc" },
   });
   const decisions = await db.document.findMany({
-    where: { ...where, kind: { in: ["decision", "case", "recovery"] } },
+    where: {
+      ...where,
+      kind: { in: ["decision", "case", "recovery", "pettyCount"] },
+    },
     orderBy: { at: "desc" },
   });
   const reservations = await db.reservation.findMany({

@@ -8,6 +8,7 @@ export const money = (n: number) => fa(n) + " تومان";
 export const date = (v: string | Date) =>
   new Date(v).toLocaleDateString("fa-IR", { timeZone: "Asia/Tehran" });
 export const states: Row = {
+  corrected: "اصلاح شد",
   active: "فعال",
   pending: "در انتظار",
   approved: "آماده پرداخت",
@@ -94,13 +95,17 @@ export function useApi(member = false, filter = "") {
     try {
       const res = await fetch(url, { cache: "no-store" }),
         x = await res.json();
-      if (!res.ok) throw Error(x.error);
+      if (!res.ok) {
+        say(x.error || "بازه و ورودی‌ها را بررسی کنید.");
+        return;
+      }
       set(x);
     } catch {
       say("اطلاعات در دسترس نیست. اتصال و ورود را بررسی کنید.");
     }
   }
   useEffect(() => {
+    say("");
     load();
   }, [url]);
   async function send(action: string, p: Row = {}, done?: (r: any) => void) {

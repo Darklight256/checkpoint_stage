@@ -22,7 +22,8 @@ import {
   wallet,
 } from "../src/lib/v2/core";
 import { execute, view } from "../src/lib/v2/service";
-import { summary } from "../src/lib/v2/club";
+import { cancelCombo } from "../src/lib/v2/hall";
+import { summary, budget } from "../src/lib/v2/club";
 import { commission, accrual, slip } from "../src/lib/v2/pay";
 import { capacity, drain } from "../src/lib/v2/growth";
 import {
@@ -811,6 +812,402 @@ async function main() {
   });
   assert.equal(JSON.parse(repeated.details).mismatch, true);
   check("single-use prior purchase approval + exception review");
+  // Only consented team members participate, even when several share a booking.
+  await run(actors[1], "accept", { id: team.id, code: data(team).code });
+  await run(actors[2], "accept", { id: team.id, code: data(team).code });
+  const booking = await db.reservation.create({
+    data: {
+      deviceId: "d0",
+      customerId: member.id,
+      status: "confirmed",
+      numberOfPlayers: 2,
+      scheduledFor: new Date(),
+    },
+  });
+  const shared = { reservation: booking.id, team: team.id };
+  await assert.rejects(run(actors[1], "shareBooking", shared));
+  await run(member, "shareBooking", shared);
+  assert.equal(((await view(db, actors[3], {})) as any).groups.length, 0);
+  await assert.rejects(
+    run(actors[3], "joinBooking", { ...shared, version: 1, accept: true }),
+  );
+  await run(member, "joinBooking", { ...shared, version: 1, accept: true });
+  await run(actors[1], "joinBooking", { ...shared, version: 2, accept: true });
+  await assert.rejects(
+    run(actors[2], "joinBooking", { ...shared, version: 3, accept: true }),
+  );
+  const splitInvoice = await inv("team-bill", 100001);
+  await db.reservation.update({
+    where: { id: booking.id },
+    data: {
+      status: "started",
+      session: { connect: { id: splitInvoice.sessionId } },
+    },
+  });
+  const groupInput = {
+    invoiceId: splitInvoice.id,
+    token: (await run(member, "qr")).token,
+    team: true,
+    cash: 100001,
+  };
+  const groupQuote = await run(worker, "quote", groupInput);
+  assert.equal(groupQuote.group.count, 2);
+  await run(actors[1], "joinBooking", { ...shared, version: 3, accept: false });
+  await assert.rejects(
+    run(worker, "settle", { ...groupInput, hash: groupQuote.hash }),
+  );
+  await run(actors[1], "joinBooking", { ...shared, version: 4, accept: true });
+  const nextGroupQuote = await run(worker, "quote", groupInput);
+  await run(worker, "settle", { ...groupInput, hash: nextGroupQuote.hash });
+  const shares = await db.saleShare.findMany({
+    where: { invoice: "team-bill" },
+  });
+  assert.deepEqual(shares.map((s) => Number(s.net)).sort(), [50000, 50001]);
+  assert.equal(
+    await db.sessionPlayer.count({
+      where: { sessionId: splitInvoice.sessionId },
+    }),
+    2,
+  );
+  check(
+    "team consent, revocation invalidates quote, capacity and split remainder",
+  );
+  const configInput = {
+    start: local().toISODate(),
+    guests: "1,1,1,1,1,1",
+    entries: "1,1,1,1,1,1",
+    advanceDays: "2,2,2,2,2,2",
+    birthday: "500,500,500,500,500,500",
+    priority: "1,2,3,4,5,6",
+  };
+  const proposed = await run(manager, "policy", configInput);
+  await run(manager, "policy", { ...configInput, hash: proposed.hash });
+  const person = actors[3];
+  await db.customer.update({
+    where: { id: person.id },
+    data: { birthDate: new Date() },
+  });
+  await run(manager, "maintenance");
+  await run(manager, "maintenance");
+  assert.equal(
+    await db.document.count({ where: { kind: "birthday", owner: person.id } }),
+    1,
+  );
+  assert.equal((await summary(db, person.id)).perks.advanceDays, 2);
+  const guestRequest = { type: "guests", note: "مهمان" };
+  const admission = await run(person, "perk", guestRequest);
+  await run(worker, "finish", { id: admission.id, version: 1 });
+  await assert.rejects(run(person, "perk", guestRequest));
+  await run(person, "perk", { type: "entries", note: "رقابت" });
+  check("birthday once, monthly tier benefits and guest limit");
+  const priorPay = await available();
+  const adjustBonus = {
+    id: bonus.id,
+    version: 2,
+    total: 1400000,
+    reason: "بازنگری محاسبه",
+  };
+  await assert.rejects(run(worker, "correctBonus", adjustBonus));
+  await run(manager, "correctBonus", adjustBonus, "bonus-delta");
+  await run(manager, "correctBonus", adjustBonus, "bonus-delta");
+  await assert.rejects(run(manager, "correctBonus", adjustBonus));
+  assert.equal(await available(), priorPay - 100000);
+  const cashCount = (await slip(db, owner)).petty;
+  await assert.rejects(run(worker, "pettyCount", { actual: cashCount - 1 }));
+  await run(worker, "pettyCount", { actual: cashCount });
+  assert.equal((await slip(db, owner)).countDue, false);
+  const over = await run(worker, "expense", {
+    amount: cashCount + 10000,
+    petty: cashCount + 10000,
+    category: "other",
+  });
+  assert.equal(JSON.parse(over.details).gap, 10000);
+  assert.equal(await balance(db, "petty:" + owner), 0);
+  await assert.rejects(
+    run(manager, "approve", {
+      id: over.id,
+      version: 1,
+      reason: "موجودی ناکافی",
+    }),
+  );
+  await run(manager, "reject", {
+    id: over.id,
+    version: 1,
+    reason: "نیاز به تطبیق",
+  });
+  const discrepancy = await db.document.findFirstOrThrow({
+    where: { kind: "case", state: "active", owner },
+  });
+  await run(manager, "resolve", {
+    id: discrepancy.id,
+    version: 1,
+    owner,
+    reason: "تطبیق وجه باقی‌مانده",
+  });
+  assert.equal((await slip(db, owner)).petty, cashCount);
+  const itemExpense = await run(worker, "expense", {
+    category: "asset",
+    amount: 950000,
+    petty: 450000,
+  });
+  const approveAsset = {
+    id: itemExpense.id,
+    version: 1,
+    reason: "فاکتور خرید",
+  };
+  await assert.rejects(run(manager, "approve", approveAsset));
+  await run(manager, "approve", {
+    ...approveAsset,
+    title: "نمونه",
+    life: 36,
+    residual: 1000,
+  });
+  assert.equal(
+    (await db.asset.findFirstOrThrow({ where: { invoice: itemExpense.id } }))
+      .cost,
+    950000n,
+  );
+  assert.equal(await available(), priorPay + 400000);
+  check(
+    "weekly count, shortfall preservation, asset purchase and linked bonus delta",
+  );
+  const from = local().plus({ days: 1 }).startOf("day").plus({ hours: 14 });
+  const reservation = await db.reservation.create({
+    data: {
+      deviceId: "d3",
+      customerId: person.id,
+      status: "started",
+      scheduledFor: from.minus({ hours: 1 }).toJSDate(),
+      endsAt: from.toJSDate(),
+      durationMinutes: 60,
+    },
+  });
+  const live = await db.session.create({
+    data: {
+      deviceId: "d3",
+      tariffId: "t",
+      createdById: owner,
+      reservationId: reservation.id,
+      players: { create: { customerId: person.id } },
+    },
+  });
+  for (const name of ["آب", "سیب"])
+    await db.menuItem.create({
+      data: { id: name, name, price: 15000, stock: 1 },
+    });
+  const offer = {
+    first: "آب",
+    second: "سیب",
+    price: 25001,
+    title: "میان‌وعده",
+  };
+  await assert.rejects(run(worker, "combo", offer));
+  const bundle = await run(manager, "combo", {
+    ...offer,
+    hash: (await run(manager, "combo", offer)).hash,
+  });
+  const station = await run(person, "station", { device: "d3" });
+  assert.equal(station.combos[0].id, bundle.id);
+  const orderInput = {
+    session: live.id,
+    id: bundle.id,
+    version: 1,
+    price: offer.price,
+  };
+  await assert.rejects(
+    run(person, "requestCombo", { ...orderInput, price: 1 }),
+  );
+  await assert.rejects(run(member, "requestCombo", orderInput));
+  const requests = await Promise.all([
+    run(person, "requestCombo", orderInput),
+    run(person, "requestCombo", orderInput),
+  ]);
+  await run(worker, "finish", { id: requests[0].id, version: 1 });
+  await assert.rejects(
+    run(worker, "finish", { id: requests[1].id, version: 1 }),
+  );
+  assert.equal(
+    (
+      await db.menuOrder.aggregate({
+        where: { sessionId: live.id },
+        _sum: { totalPrice: true },
+      })
+    )._sum.totalPrice,
+    offer.price,
+  );
+  assert.equal(
+    (await run(person, "station", { device: "d3" })).combos.length,
+    0,
+  );
+  const extensionInput = {
+    device: "d3",
+    extend: station.extension.hash,
+    nonce: randomUUID(),
+  };
+  await run(person, "station", extensionInput);
+  const extendService = await db.document.findFirstOrThrow({
+    where: { kind: "service", id: { startsWith: "extension:" + live.id } },
+  });
+  const hold = await db.reservation.create({
+    data: {
+      deviceId: "d3",
+      status: "confirmed",
+      scheduledFor: from.toJSDate(),
+      endsAt: from.plus({ hours: 1 }).toJSDate(),
+      slots: { create: { deviceId: "d3", startsAt: from.toJSDate() } },
+    },
+  });
+  await assert.rejects(
+    run(worker, "finish", { id: extendService.id, version: 1 }),
+  );
+  await db.reservation.update({
+    where: { id: hold.id },
+    data: { status: "canceled", slots: { deleteMany: {} } },
+  });
+  await run(worker, "finish", { id: extendService.id, version: 1 });
+  assert.equal(
+    (await db.reservation.findUniqueOrThrow({ where: { id: reservation.id } }))
+      .durationMinutes,
+    120,
+  );
+  await assert.rejects(
+    run(worker, "finish", { id: extendService.id, version: 1 }),
+  );
+  check(
+    "bundle stock, two competing orders, station authorization and extension conflict",
+  );
+  const bundleLine = await db.menuOrder.findFirstOrThrow({
+    where: { sessionId: live.id },
+  });
+  assert.equal(
+    await cancelCombo(db, { ...bundleLine, notes: "بسته قدیمی" }, worker.id),
+    false,
+  );
+  assert.ok(
+    await db.$transaction((tx) => cancelCombo(tx, bundleLine, worker.id)),
+  );
+  await assert.rejects(
+    db.$transaction((tx) => cancelCombo(tx, bundleLine, worker.id)),
+  );
+  assert.equal(await db.menuOrder.count({ where: { sessionId: live.id } }), 0);
+  assert.equal(
+    await db.menuItem.count({
+      where: { id: { in: [offer.first, offer.second] }, stock: 1 },
+    }),
+    2,
+  );
+  check(
+    "bundle reversal restores both quantities once, preserving legacy notes",
+  );
+  const machine = await db.asset.findFirstOrThrow({
+    where: { invoice: itemExpense.id },
+  });
+  const task = {
+    id: machine.id,
+    date: local().toISODate(),
+    reason: "بازبینی دوره‌ای",
+  };
+  await assert.rejects(run(worker, "scheduleService", task));
+  const reminder = await run(manager, "scheduleService", task);
+  assert.ok(
+    ((await view(db, manager, {})) as any).reminders.some(
+      (x: any) => x.id === reminder.id,
+    ),
+  );
+  const serviceProof = { ...task, service: reminder.id, version: 1 };
+  await run(manager, "completeService", serviceProof);
+  await assert.rejects(run(manager, "completeService", serviceProof));
+  const oldSession = await db.session.create({
+    data: {
+      status: "ended",
+      endedAt: new Date(),
+      deviceId: "d1",
+      tariffId: "t",
+      createdById: owner,
+      invoice: {
+        create: {
+          code: "oldSession-paid",
+          status: "paid",
+          itemsJson: "{}",
+          totalAmount: 50000,
+          paidAmount: 50000,
+          payments: {
+            create: { amount: 50000, method: "cash", createdById: owner },
+          },
+        },
+      },
+    },
+  });
+  const prior = await report(db, {});
+  assert.ok(
+    prior.legacy.bills.find((x) => x.session === oldSession.id)?.verified,
+  );
+  await db.payment.updateMany({
+    where: { invoice: { sessionId: oldSession.id } },
+    data: { status: "refunded" },
+  });
+  const hypothetical = await report(db, {
+    futureOwner: "۱۴۵۰/۱/۱ ۱۰۰۰ | ۱۴۵۰/۳/۱ -۵۰۰",
+    rate: 4000,
+  });
+  assert.equal(prior.legacy.revenue - hypothetical.legacy.revenue, 50000);
+  assert.equal(prior.net, hypothetical.net);
+  assert.equal(hypothetical.scenarios.owner!.net, prior.owner.net + 500);
+  assert.equal(hypothetical.scenarios.project, null);
+  await assert.rejects(report(db, { futureProject: "۱۴۰۰/۰۱/۰۱ ۱۰۰" }));
+  const metrics = (
+    (await view(db, manager, {
+      section: "growth",
+      overhead: 1000000,
+      incremental: 2000000,
+    })) as any
+  ).review;
+  assert.ok(metrics.refunds.length > 0);
+  assert.equal(metrics.roi, (2000000 - metrics.cost) / metrics.cost);
+  check(
+    "service due, completion replay, historical reconciliation, separate forecast and club return",
+  );
+  const budgetBefore = await budget(db);
+  assert.ok(budgetBefore.headroom >= 100);
+  const guaranteed = {
+    ...rule,
+    kind: "coins",
+    stock: 1,
+    amount: 100,
+    budget: 100,
+    guaranteed: true,
+    start: local().toISODate(),
+    end: local(period().end).toISODate(),
+  };
+  const reservePreview = await run(manager, "rule", guaranteed);
+  assert.equal(reservePreview.simulation.after, budgetBefore.headroom - 100);
+  const funded = await run(manager, "rule", {
+    ...guaranteed,
+    hash: reservePreview.hash,
+  });
+  assert.equal((await budget(db)).reserved, 100);
+  await assert.rejects(
+    run(manager, "rule", { ...guaranteed, hash: reservePreview.hash }),
+  );
+  await run(manager, "pause", { id: funded.id, version: 1 });
+  assert.equal((await budget(db)).headroom, budgetBefore.headroom);
+  await run(manager, "pause", { id: funded.id, version: 2 });
+  assert.equal((await budget(db)).reserved, 100);
+  const noBudget = {
+    ...guaranteed,
+    amount: budgetBefore.headroom,
+    budget: budgetBefore.headroom,
+  };
+  await assert.rejects(
+    run(manager, "rule", {
+      ...noBudget,
+      hash: (await run(manager, "rule", noBudget)).hash,
+    }),
+  );
+  await run(manager, "pause", { id: funded.id, version: 3 });
+  check(
+    "reserved mission budget, stale preview, pause, reactivation and overcommit",
+  );
   const entries = await db.journalEntry.findMany({ include: { lines: true } });
   for (const e of entries)
     assert.equal(

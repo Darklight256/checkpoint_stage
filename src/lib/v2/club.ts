@@ -1,3 +1,5 @@
+import { combos, extension } from "./hall";
+import { groupAction, rosterForPayment } from "./groups";
 import { benefit, consume } from "./offers";
 import { randomBytes } from "crypto";
 import { invoiceRemaining } from "../invoice-balance";
@@ -65,6 +67,13 @@ export async function summary(db: DB, owner: string, now = new Date()) {
     lots,
     xp,
     tier: levels[tier],
+    perks: {
+      birthday: cfg.birthday[tier],
+      advanceDays: cfg.advanceDays[tier],
+      priority: cfg.priority[tier],
+      guests: cfg.guests[tier],
+      entries: cfg.entries[tier],
+    },
     next: cfg.tiers[tier + 1],
     rate: cfg.rates[tier],
     spend,
@@ -85,12 +94,25 @@ export async function budget(db: DB, now = new Date()) {
       })
     )._sum.balance ?? 0,
   );
+  // Reserve the entire unspent budget even for rules starting later this month.
+  const holds = await db.document.findMany({
+    where: {
+      kind: "rule",
+      state: "active",
+      at: { lt: end },
+      until: { gt: now },
+    },
+  });
+  const reserved = holds
+    .map(data)
+    .reduce((sum, d) => sum + (d.guaranteed ? num(d.budget, 0) : 0), 0);
   return {
     sales,
+    reserved,
     issued,
     limit,
     outstanding,
-    headroom: Math.max(0, limit - issued),
+    headroom: Math.max(0, limit - issued - reserved),
     redeemed: -(await balance(db, "redemption", range)),
   };
 }
@@ -101,10 +123,11 @@ export async function award(
   id: string,
   value: number,
   reason: string,
+  reserved = false,
 ) {
   if (!value) return;
   const cfg = await policy(db);
-  if (value > (await budget(db)).headroom) {
+  if (!reserved && value > (await budget(db)).headroom) {
     await add(
       db,
       "unfunded",
@@ -217,7 +240,14 @@ export async function quote(db: DB, p: Input) {
         data(token).promo,
       );
   const credit = Math.min(remaining, profile.paid, data(token).paid);
+  const group = await rosterForPayment(
+    db,
+    inv.session.reservationId,
+    member,
+    inv.session.numberOfPlayers,
+  );
   const terms = {
+    rosterVersion: group?.row.version,
     b,
     invoiceId: inv.id,
     token: token.id,
@@ -228,6 +258,7 @@ export async function quote(db: DB, p: Input) {
     version: cfg.id,
   };
   return {
+    group: group ? { title: group.title, count: group.count } : null,
     due: remaining,
     benefit: b,
     limit,
@@ -292,6 +323,25 @@ export async function settle(db: DB, a: Actor, p: Input) {
     ["manual", "equal", "percentage"].includes(mode) &&
       parts.length <= inv.session.numberOfPlayers,
   );
+  if (p.team === true) {
+    const group = await rosterForPayment(
+      db,
+      inv.session.reservationId,
+      owner,
+      inv.session.numberOfPlayers,
+    );
+    check(
+      group && mode === "equal" && !parts.length,
+      "فهرست تیم تغییر کرده یا سهم دستی وارد شده است",
+      409,
+    );
+    players.push(...group.members);
+    weights.push(...group.members.map(() => 1));
+    await revise(db, group.row, group.row.version, "settled", {
+      ...data(group.row),
+      invoice: id,
+    });
+  }
   for (const part of parts) {
     const d = await get(db, "qr:" + digest(str(part.token)));
     check(
@@ -665,6 +715,33 @@ export async function customer(db: DB, a: Actor, action: string, p: Input) {
     return;
   }
   check(m, "ابتدا عضو شوید");
+  if (["shareBooking", "joinBooking"].includes(action))
+    return groupAction(db, id, action, p);
+  if (action === "perk") {
+    const type = str(p.type);
+    check(type === "guests" || type === "entries", "مزیت نامعتبر");
+    const profile = await summary(db, id);
+    const { key, start, end } = period();
+    const count = await db.document.count({
+      where: {
+        kind: "service",
+        owner: id,
+        id: { startsWith: "perk:" + type + ":" },
+        at: { gte: start, lt: end },
+      },
+    });
+    check(count < profile.perks[type], "سهمیه ماه تمام شده است", 409);
+    const title = type === "guests" ? "ثبت مهمان" : "ورود به مسابقه";
+    return add(
+      db,
+      "service",
+      id,
+      { title: title + " • " + str(p.note, 80), type, tier: profile.tier },
+      "perk:" + type + ":" + id + ":" + key + ":" + count,
+      undefined,
+      end,
+    );
+  }
   if (action === "qr") {
     const token = randomBytes(16).toString("hex"),
       until = new Date(Date.now() + 180000);
@@ -774,8 +851,31 @@ export async function customer(db: DB, a: Actor, action: string, p: Input) {
       ...sess,
       deviceCategory: sess.device.category,
     });
+    const extra = await extension(db, sess.id, id);
+    if (p.extend) {
+      check(
+        extra && p.extend === extra.hash,
+        "تمدید در دسترس نیست یا مبلغ تغییر کرده است",
+        409,
+      );
+      await add(
+        db,
+        "service",
+        id,
+        {
+          session: sess.id,
+          title:
+            "تمدید یک ساعت • " + extra.price.toLocaleString("fa-IR") + " تومان",
+          station: sess.device.label,
+          extension: extra,
+        },
+        "extension:" + sess.id + ":" + Number(extra.from) + ":" + str(p.nonce),
+      );
+    }
     if (p.request) {
       check(["کمک", "تمدید", "تقسیم", "منو"].includes(str(p.request)));
+      if (p.request === "تمدید" && sess.reservationId)
+        check(false, "مبلغ تمدید را ابتدا بررسی کنید");
       if (p.request === "تمدید")
         check(
           !(await db.reservation.count({
@@ -795,6 +895,10 @@ export async function customer(db: DB, a: Actor, action: string, p: Input) {
       });
     }
     return {
+      session: sess.id,
+      device: sess.deviceId,
+      combos: await combos(db),
+      extension: extra,
       minutes: price.durationMinutes,
       total: price.total,
       menu: await db.menuItem.findMany({

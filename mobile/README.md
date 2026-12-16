@@ -1,5 +1,7 @@
 # چک‌پوینت کارمند — Android app
 
+برای آزمون محلی از [راهنمای ساخت و نصب با کابل](../docs/checkpoint-v2/README.md#آزمایش-اندروید-با-کابل-usb) و `npm run apk:local` استفاده کنید. شناسه این نسخه مستقل است و اجرای موقعیت‌یابی در آن غیرفعال است. توضیحات زیر مربوط به برنامه اصلی است.
+
 A Capacitor app for gamenet **workers**:
 
 - **Background GPS** — records the worker's location with a persistent

@@ -61,7 +61,15 @@ export function rule(p: Input) {
   check(/^[0-6]+$/.test(days));
   const budget = num(p.budget, 0);
   check(kind !== "coins" || budget >= amount, "بودجه کمتر از پاداش است");
+  const guaranteed = p.guaranteed === true;
+  const stock = num(p.stock, 1);
+  check(event !== "noon" || kind === "xp", "پاداش بازه ظهر باید امتیاز باشد");
+  check(
+    !guaranteed || (kind === "coins" && budget === num(stock * amount, 1)),
+    "برای تضمین سکه، بودجه باید برابر ظرفیت ضرب در پاداش باشد",
+  );
   return {
+    guaranteed,
     title: str(p.title),
     event,
     kind,
@@ -72,7 +80,7 @@ export function rule(p: Input) {
     start: start.toJSDate(),
     end: end.toJSDate(),
     budget,
-    stock: num(p.stock, 1),
+    stock,
     cooldown: num(p.cooldown, 0),
     threshold: num(p.threshold, 1),
     window: num(p.window, 1),
@@ -283,7 +291,8 @@ export async function missions(
         id + ":badge",
         s.at,
       );
-    if (d.kind === "coins") await award(db, actor, owner, id, amount, d.title);
+    if (d.kind === "coins")
+      await award(db, actor, owner, id, amount, d.title, d.guaranteed === true);
     await revise(db, r, r.version, "active", {
       ...d,
       stock: d.stock - (groupPart ? 0 : 1),

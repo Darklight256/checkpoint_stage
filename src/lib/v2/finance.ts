@@ -16,6 +16,7 @@ import {
   role,
   str,
   balance,
+  revise,
 } from "./core";
 import { randomUUID } from "crypto";
 import { Asset } from "@prisma/client";
@@ -170,6 +171,19 @@ export async function depreciate(
   );
   return value;
 }
+import { reconciliation } from "./history";
+function forecast(input: unknown) {
+  if (!input) return [];
+  const rows = str(input, 600).split("|");
+  check(rows.length <= 12, "حداکثر ۱۲ جریان وارد کنید");
+  return rows.map((row) => {
+    const parts = row.trim().split(/\s+/);
+    check(parts.length === 2, "تاریخ و مبلغ را با فاصله جدا کنید");
+    const date = day(parts[0]).toJSDate();
+    check(date > new Date(), "تاریخ پیش‌بینی باید پس از امروز باشد");
+    return { date, value: num(parts[1]) };
+  });
+}
 import { range } from "./period";
 export async function report(db: DB, p: Input) {
   const span = range(p);
@@ -225,8 +239,27 @@ export async function report(db: DB, p: Input) {
       : undefined;
   const terminal = p.terminal ? num(p.terminal) : null;
   const capitalIn = -owner.reduce((sum, x) => sum + x.value, 0);
-  if (terminal != null)
-    owner.push({ value: terminal, date: new Date(+span.lt - 1) });
+  const futureOwner = forecast(p.futureOwner),
+    futureProject = forecast(p.futureProject);
+  if (terminal != null) {
+    check(
+      futureOwner.every((f) => f.date < span.lt),
+      "ارزش پایانی باید در انتهای آخرین دوره پیش‌بینی باشد",
+    );
+    futureOwner.push({ value: terminal, date: new Date(+span.lt - 1) });
+  }
+  const scenarios = {
+    owner: futureOwner.length
+      ? investment([...owner, ...futureOwner], rate)
+      : null,
+    project: futureProject.length
+      ? investment([...project, ...futureProject], rate)
+      : null,
+  };
+  const reminders = await db.document.findMany({
+    where: { kind: "assetService", state: "active" },
+    orderBy: { at: "asc" },
+  });
   const fcf = project
     .filter((x) => x.date >= span.gte)
     .reduce((sum, x) => sum + x.value, 0);
@@ -264,6 +297,7 @@ export async function report(db: DB, p: Input) {
     assets.push({
       ...x,
       book,
+      services: reminders.filter((r) => r.owner === x.id),
       events,
       resale: data(value).resale,
       gap: value ? data(value).replacement - data(value).resale : null,
@@ -281,6 +315,9 @@ export async function report(db: DB, p: Input) {
   return {
     span,
     economic,
+    legacy: await reconciliation(db, span),
+    scenarios,
+    future: { owner: futureOwner, project: futureProject },
     terminal,
     breakEven,
     fcf,
@@ -378,12 +415,49 @@ export async function finance(db: DB, a: Actor, action: string, p: Input) {
   }
   const asset = await db.asset.findUniqueOrThrow({ where: { id: str(p.id) } }),
     at = day(p.date).toJSDate();
+  if (action === "scheduleService") {
+    check(
+      !asset.disposed &&
+        at >= local(asset.start).startOf("day").toJSDate() &&
+        at >= local().startOf("day").toJSDate(),
+      "تاریخ سرویس نامعتبر است",
+    );
+    return add(
+      db,
+      "assetService",
+      asset.id,
+      { title: asset.title, reason: str(p.reason) },
+      undefined,
+      at,
+    );
+  }
   if (action === "depreciate")
     return depreciate(db, a.id, asset, at, num(p.units || 1, 1));
   check(
-    !asset.disposed && at >= asset.start && at <= new Date(),
+    !asset.disposed &&
+      at >= local(asset.start).startOf("day").toJSDate() &&
+      at <= new Date(),
     "تاریخ نامعتبر",
   );
+  if (action === "completeService") {
+    const row = await get(db, str(p.service));
+    check(
+      row?.owner === asset.id &&
+        row.kind === "assetService" &&
+        row.state === "active",
+      "یادآوری فعال نیست",
+      409,
+    );
+    await revise(db, row, p.version, "completed");
+    return add(
+      db,
+      "repair",
+      asset.id,
+      { service: row.id, reason: str(p.reason), actor: a.id },
+      undefined,
+      at,
+    );
+  }
   if (action === "valuation")
     return add(
       db,
@@ -424,5 +498,9 @@ export async function finance(db: DB, a: Actor, action: string, p: Input) {
     },
     at,
   );
+  await db.document.updateMany({
+    where: { owner: asset.id, kind: "assetService", state: "active" },
+    data: { state: "canceled", version: { increment: 1 } },
+  });
   return db.asset.update({ where: { id: asset.id }, data: { disposed: at } });
 }
