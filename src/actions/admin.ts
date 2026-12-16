@@ -1,5 +1,6 @@
 "use server";
 
+import {enabled,num,post} from "@/lib/v2/core"
 import { prisma } from "@/lib/prisma";
 import { requireManager, hashPassword } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
@@ -250,7 +251,8 @@ export async function createExpense(input: {
   paidAt?: Date;
 }) {
   const user = await requireManager();
-  await prisma.expense.create({
+  await prisma.$transaction(async tx=>{
+  const row=await tx.expense.create({
     data: {
       category: input.category,
       title: input.title,
@@ -260,11 +262,14 @@ export async function createExpense(input: {
       createdById: user.id,
     },
   });
+  if(enabled())await post(tx,user.id,row.id,"manual",row.title,{["expense:"+(row.category==="salary"?"payroll":row.category)]:num(row.amount,1),bank:-row.amount},row.paidAt)
+  })
   revalidatePath("/expenses");
 }
 
 export async function deleteExpense(id: string) {
   await requireManager();
+  if(enabled())throw new Error("اصلاح با سند برگشتی انجام شود")
   await prisma.expense.delete({ where: { id } });
   revalidatePath("/expenses");
 }

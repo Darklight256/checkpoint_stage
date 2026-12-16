@@ -1,3 +1,5 @@
+import {importer} from "./import"
+import {finance,report} from "./finance"
 import {workplace,payroll} from "./pay"
 import {DB,Actor,Input,add,check,config,data,day,digest,get,json,policy,revise,role,str,num} from "./core"
 import {summary,budget,settle,refund,customer,quote} from "./club"
@@ -11,6 +13,8 @@ export async function execute(db:DB,a:Actor,action:string,p:Input){
  if(action==="settle")return settle(db,a,p)
  if(["contract","baseline","salary","bonus","expense","withdraw","fund","advance","approve","proof","reject","return","cancel","adjust","resolve"].includes(action))return payroll(db,a,action,p)
  role(a,"manager")
+ if(["book","depreciate","valuation","repair","dispose","vendor"].includes(action))return finance(db,a,action,p)
+ if(["preview","commit","undo"].includes(action))return importer(db,a,action,p)
  if(action==="refund")return refund(db,a,p)
  if(action==="pause"){
  const d=await get(db,str(p.id));check(d&&["rule","shop","campaign","pass","offer"].includes(d.kind))
@@ -42,5 +46,6 @@ export async function view(db:DB,a:Actor,p:Input){
  const orders=await db.document.findMany({where:{kind:{in:["order","service"]},state:"active"}})
  const staff={orders,devices,...await workplace(db,a,p)}
  if(a.role!=="manager")return staff
+ if(p.section==="finance")return {...await report(db,p),batches:await db.document.findMany({where:{kind:"import"},select:{id:true,at:true,state:true,version:true}})}
  return {...staff,templates,budget:await budget(db),policy:await policy(db),docs:await db.document.findMany({where:{kind:{in:["sale","rule","shop","unfunded","shortfall","feedback","policy","fixture"]}},orderBy:{at:"desc"},take:300})}
 }
