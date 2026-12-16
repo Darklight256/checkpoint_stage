@@ -10,3 +10,8 @@ prisma/dev.db-journal
 prisma/migrations/
 *.apk
 *.tsbuildinfo
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3

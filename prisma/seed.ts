@@ -12,24 +12,26 @@ async function main() {
   // ─── Users ───
   const userCount = await prisma.user.count();
   if (userCount === 0) {
+    const password=process.env.CHECKPOINT_LOCAL_PASSWORD;
+    if(!password || password.length<14) throw new Error("رمز آزمایشی قوی لازم است")
     await prisma.user.createMany({
       data: [
         {
           fullName: "مدیر",
           username: "admin",
-          passwordHash: hashPassword("1234"),
+          passwordHash: hashPassword(password),
           role: "manager",
         },
         {
           fullName: "اپراتور",
           username: "operator",
-          passwordHash: hashPassword("1234"),
+          passwordHash: hashPassword(password),
           role: "operator",
         },
         {
           fullName: "کارمند گیم‌نت",
           username: "worker",
-          passwordHash: hashPassword("1234"),
+          passwordHash: hashPassword(password),
           role: "worker",
         },
       ],
@@ -203,8 +205,6 @@ async function main() {
   });
 
   console.log("\n✅ Seed complete");
-  console.log("  Login: admin / 1234  (مدیر)");
-  console.log("  Login: operator / 1234  (اپراتور)");
 }
 
 main()

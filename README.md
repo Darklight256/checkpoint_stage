@@ -1,6 +1,8 @@
-# Checkpoint
+# چک‌پوینت
 
+[راهنمای نسخه دوم و بازگردانی](docs/checkpoint-v2/README.md) • [وضعیت اجرا، آزمون و موارد باز](docs/checkpoint-v2/progress.md)
 
+این شاخه برای بررسی محلی است. پایگاه داده و اطلاعات ورود را بیرون از مخزن نگه دارید.
 
 ## Getting started
 

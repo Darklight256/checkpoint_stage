@@ -42,7 +42,7 @@ export async function POST(req: Request) {
 
   const players = inv.session.players.map((p) =>
     p.customer
-      ? { id: p.customer.id, name: p.customer.fullName, phone: p.customer.phone, walletBalance: p.customer.walletBalance }
+      ? { id: p.customer.id, name: p.customer.fullName, phone: p.customer.phone, walletBalance: process.env.CHECKPOINT_V2 === "1" && user.role !== "manager" ? null : p.customer.walletBalance }
       : { id: null, name: p.displayName ?? "مهمان", phone: null, walletBalance: 0 },
   );
 

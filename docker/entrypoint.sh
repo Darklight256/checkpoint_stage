@@ -17,7 +17,8 @@ if [ "$SEED_ON_BOOT" = "1" ]; then
       const u = await p.user.count();
       if (u > 0) { console.log('  (users exist, skipping seed)'); process.exit(0); }
       const hash = (s) => createHash('sha256').update(s + '::gamenet-salt').digest('hex');
-      const pw = process.env.DEFAULT_OPERATOR_PASSWORD || '1234';
+      const pw = process.env.DEFAULT_OPERATOR_PASSWORD;
+      if (!pw || pw.length < 14) throw Error('A strong temporary development password is required');
       await p.user.createMany({ data: [
         { fullName: 'مدیر', username: 'admin', passwordHash: hash(pw), role: 'manager' },
         { fullName: 'کارمند گیم‌نت', username: 'worker', passwordHash: hash(pw), role: 'worker' },
@@ -28,7 +29,7 @@ if [ "$SEED_ON_BOOT" = "1" ]; then
         billingUnit: 15, roundingRule: 'up', extraPersonRate: 20000,
         timeRules: '[]', categoryRates: '{\"normal\":1,\"vip\":1.2}',
       }});
-      console.log('  ✓ seeded admin + worker (password: ' + pw + ')');
+      console.log('  ✓ seeded admin + worker');
     })().finally(() => p.\$disconnect());
   "
 fi

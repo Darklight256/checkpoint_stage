@@ -17,3 +17,10 @@ prisma/build.db
 .claude
 .vscode
 *.log
+
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/*.sqlite
+**/*.sqlite3
+.env*

@@ -1,3 +1,4 @@
+import {providerFetch} from "./integration"
 // ─────────────────────────────────────────────────────────────
 // DAYA payment gateway (diwai.ir)
 // create → redirect → return/verify (+ optional signed webhook)
@@ -28,7 +29,7 @@ export interface DayaCreateResult {
 
 export async function dayaCreate(input: DayaCreateInput): Promise<DayaCreateResult> {
   try {
-    const res = await fetch(`${BASE}/api/pay/create`, {
+    const res = await providerFetch(`${BASE}/api/pay/create`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Api-Key": input.key },
       body: JSON.stringify({
@@ -77,7 +78,7 @@ export async function dayaVerify(input: {
   paymentId?: string;
 }): Promise<DayaVerifyResult> {
   try {
-    const res = await fetch(`${BASE}/api/pay/verify`, {
+    const res = await providerFetch(`${BASE}/api/pay/verify`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Api-Key": input.key },
       body: JSON.stringify(

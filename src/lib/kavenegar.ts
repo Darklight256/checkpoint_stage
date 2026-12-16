@@ -1,3 +1,4 @@
+import {providerFetch} from "./integration"
 // ─────────────────────────────────────────────────────────────
 // KAVENEGAR — Iranian SMS gateway integration
 // API docs: https://kavenegar.com/rest.html
@@ -57,7 +58,7 @@ export async function sendSms(
   const url = `${BASE}/${encodeURIComponent(cfg.apiKey)}/sms/send.json`;
 
   try {
-    const res = await fetch(url, {
+    const res = await providerFetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: params.toString(),
@@ -114,7 +115,7 @@ export async function sendOtpSms(
   const params = new URLSearchParams({ receptor: normalizePhone(receptor), token: code, template });
   const url = `${BASE}/${encodeURIComponent(apiKey)}/verify/lookup.json?${params.toString()}`;
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+    const res = await providerFetch(url, { signal: AbortSignal.timeout(15_000) });
     const json = (await res.json().catch(() => ({}))) as KavenegarApiResponse;
     if (!res.ok || json.return?.status !== 200) {
       return {
@@ -252,11 +253,10 @@ async function logSms(input: {
       entityType: "Invoice",
       entityId: input.invoiceId,
       details: JSON.stringify({
-        phone: input.customerPhone,
-        message: input.message,
+        phone: input.customerPhone.slice(-4),
         messageId: input.result.messageId,
         cost: input.result.cost,
-        error: input.result.error,
+        failed: !input.result.ok,
       }),
     },
   });

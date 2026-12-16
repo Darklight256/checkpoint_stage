@@ -69,6 +69,7 @@ export async function createCustomerSession(customerId: string): Promise<void> {
   store.set(CUSTOMER_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
     path: "/",
     maxAge: 60 * 60 * 24 * SESSION_DAYS,
   });
@@ -140,6 +141,7 @@ export async function setSignupCookie(token: string): Promise<void> {
   store.set(SIGNUP_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
     path: "/",
     maxAge: SIGNUP_COOKIE_SEC,
   });

@@ -1,0 +1,142 @@
+خلاصه خروجی واقعی اجرا روی پایگاه ساختگی
+v24.22.3
+11.19.1
+Python 3.12.14
+
+> gamenet-management@0.1.0 typecheck
+> tsc --noEmit && tsc --noEmit -p mobile
+
+
+> gamenet-management@0.1.0 lint
+> eslint src mobile/src --ext .ts,.tsx
+
+Exit code 0 for typecheck and lint
+node scripts/verify-demo-seed.cjs
+PASS: opt-out, transaction rollback, complete catalog, repeat runs, preserved edits/settings/users, and no financial records.
+
+> gamenet-management@0.1.0 test
+> bash scripts/verify-v2.sh
+
+Prisma schema loaded from <test-dir>/base.prisma
+Datasource "db": SQLite database "before.db" at "file:<test-dir>/before.db"
+
+🚀  Your database is now in sync with your Prisma schema. Done in 70ms
+
+{ invalid: [] }
+{ commit: true, customers: 1, total: 57000 }
+User 0
+Customer 1
+Session 0
+Payment 0
+Reservation 0
+Expense 0
+{ invalid: [] }
+{ commit: true, customers: 1, total: 57000 }
+User 0
+Customer 1
+Session 0
+Payment 0
+Reservation 0
+Expense 0
+PASS stage refuses overwrite, fractional wallet and repeat upgrade
+PASS SQLite export with local transport substitute, restricted copy and reconciliation
+{ invalid: [] }
+{ commit: true, customers: 1, total: 57000 }
+PASS T01
+PASS T02
+PASS T04
+PASS T03
+PASS T05
+PASS T06
+PASS T07
+PASS T08
+PASS T11
+PASS T09
+PASS T10
+PASS T12 server replay
+PASS T13
+PASS T14
+PASS T15
+PASS T16
+PASS attributed first subscription and reversal of unfunded mission
+PASS pass, shop, paid principal, mission, league, duplicate and fractional imports, baseline
+PASS revisions, petty reconciliation, referral reversal, expiry, import undo, downtime, assistant
+PASS single-use prior purchase approval + exception review
+56 balanced journal entries
+✓ pure helpers
+  race loser: SLOT_TAKEN (unique constraint)
+✓ double booking blocked
+✓ callback idempotent
+✓ late payment with lost slot → system cancel + refund
+✓ late payment with free slot → confirmed
+✓ customer cancel split + wallet refund
+✓ card refund flow
+✓ check-in credit once, never for test deposits
+✓ players cap uses the largest device
+✓ own hold selectable
+✓ no gateway → deposit booking refused early, deposit-0 confirmed
+✓ no-show undo restores slots / refuses when taken
+✓ late hold not payable; late payment refunded
+
+ALL RESERVATION CHECKS PASSED
+
+Test 1 — 10×~1MB photo actions (~10MB total) drain without 413
+     2 requests, sizes: 4.77MB, 4.77MB
+  ✅ queue fully drained
+  ✅ split into multiple requests (2)
+  ✅ every request under 8MB (max 4.77MB)
+
+Test 2 — control: the pre-fix single POST of the whole queue 413s
+  ✅ whole-queue body is over 8MB (9.54MB)
+  ✅ server rejects the whole-queue body with 413
+
+Test 3 — lone oversized action: chunk-of-1, no silent drop
+  ✅ action bigger than the chunk budget still forms a chunk of 1
+  ✅ lone 7MB action sent and drained (under 8MB)
+  ✅ even a >8MB action is returned (not dropped); capture-time cap prevents creating it
+
+Test 4 — concurrent push during drain: mutex prevents lost writes
+     unlocked → [b,c]   locked → [b,c,d]
+  ✅ WITHOUT lock: pushed action 'd' is lost (the bug)
+  ✅ WITH lock: 'd' preserved and acked 'a' removed
+
+✅ ALL CHECKS PASSED
+Restore byte comparison passed. QA database: <test-dir>/qa.db
+npx tsx scripts/setup-local.ts
+local-review
+
+> gamenet-management@0.1.0 jobs
+> tsx scripts/process-jobs.ts
+
+{
+  ok: true,
+  value: { expired: 0, warnings: 1, released: 0, waiting: 0, sent: 0 }
+}
+npm run build
+   ▲ Next.js 15.5.31
+Browserslist: browsers data (caniuse-lite) is 8 months old. Please run:
+ ✓ Compiled successfully in 6.7s
+ ✓ Generating static pages (6/6)
+├ ƒ /account/club                        2.51 kB         118 kB
+├ ƒ /admin/center                        8.71 kB         130 kB
+├ ƒ /api/v2                                181 B         103 kB
+└ ƒ /worker/wallet                         163 B         109 kB
+> checkpoint-worker@1.0.0 sync
+> vite build && cap sync android && node scripts/manifest.cjs
+vite v5.4.21 building for production...
+✓ built in 257ms
+[info] Found 6 Capacitor plugins for android:
+[info] Sync finished in 0.049s
+> gamenet-management@0.1.0 test:e2e
+> node scripts/e2e.cjs
+PASS RTL /admin/center 1366
+PASS RTL /worker/wallet 360
+PASS RTL /account/club 360
+PASS offline sale + receipt + encrypted IndexedDB restart + reconnect twice
+PASS HTTP offline expense approval, reimbursement and consented split tender replay
+61 balanced journal entries after E2E
+cd mobile/android && ./gradlew assembleDebug
+   > Failed to install the following Android SDK packages as some licences have not been accepted.
+        platforms;android-34 Android SDK Platform 34
+        build-tools;34.0.0 Android SDK Build-Tools 34
+BUILD FAILED in 2m 15s

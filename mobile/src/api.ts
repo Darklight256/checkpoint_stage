@@ -1,7 +1,7 @@
 import { Preferences } from "@capacitor/preferences";
 
 // Point this at your deployment. The return/SMS/gateway all live here.
-export const API_BASE = "https://chkpnt.ir";
+export const API_BASE = ((import.meta as ImportMeta & {env:Record<string,string>}).env.VITE_API_BASE || "https://chkpnt.ir").replace(/\/$/, "");
 
 // Thrown when the server rejects our bearer token (expired after 30 days, or
 // revoked). The app treats this differently from an offline/network error: it

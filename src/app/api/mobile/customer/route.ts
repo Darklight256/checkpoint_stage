@@ -30,6 +30,6 @@ export async function POST(req: Request) {
 
   return NextResponse.json({
     ok: true,
-    customer: { id: customer.id, fullName: customer.fullName, phone: customer.phone, walletBalance: customer.walletBalance },
+    customer: { id: customer.id, fullName: customer.fullName, phone: customer.phone, walletBalance: process.env.CHECKPOINT_V2 === "1" && user.role !== "manager" ? null : customer.walletBalance },
   });
 }

@@ -35,7 +35,11 @@ export async function GET(req: Request) {
     shop: { name: settings.shopName, lat: settings.shopLat, lng: settings.shopLng },
     devices,
     tariffs,
-    customers,
+    customers: process.env.CHECKPOINT_V2 === "1" && user.role !== "manager"
+      ? customers.map(({id, fullName, phone}) => ({
+          id, fullName, phone: phone ? "••••" + phone.slice(-4) : null, walletBalance: null
+        }))
+      : customers,
     activeSessions: active,
     cards,
   });

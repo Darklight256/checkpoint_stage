@@ -30,11 +30,15 @@ export async function updateCustomer(id: string, patch: {
   tags?: string[];
   notes?: string;
 }) {
-  await requireUser();
+  await requireStaff();
   // Wallet balance is NEVER writable here — it changes only via adjustWallet (staff-gated).
   const data: Record<string, unknown> = {};
   if (patch.fullName !== undefined) data.fullName = patch.fullName;
-  if (patch.phone !== undefined) data.phone = patch.phone || null;
+  if(patch.phone!==undefined){
+    const c=await prisma.customer.findUniqueOrThrow({where:{id}})
+    if(c.lastLoginAt&&patch.phone!==c.phone)throw new Error("تغییر شماره تأییدشده نیازمند احراز مجدد است")
+    data.phone=patch.phone||null
+  }
   if (patch.notes !== undefined) data.notes = patch.notes;
   if (patch.tags) data.tags = JSON.stringify(patch.tags);
   await prisma.customer.update({ where: { id }, data });
@@ -47,7 +51,7 @@ export async function listCustomers(input: {
   page?: number;
   pageSize?: number;
 }) {
-  await requireUser();
+  await requireStaff();
   const pageSize = Math.min(100, Math.max(5, input.pageSize ?? 20));
   const page = Math.max(1, input.page ?? 1);
   const q = (input.q ?? "").trim();
@@ -73,6 +77,7 @@ export async function listCustomers(input: {
 }
 
 export async function searchCustomers(query: string) {
+  await requireUser()
   if (!query || query.length < 1) return [];
   const q = query.trim();
   const results = await prisma.customer.findMany({
@@ -82,6 +87,7 @@ export async function searchCustomers(query: string) {
         { phone: { contains: q } },
       ],
     },
+    select:{id:true,fullName:true,phone:true},
     take: 10,
     orderBy: { totalSessions: "desc" },
   });

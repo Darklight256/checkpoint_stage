@@ -13,7 +13,8 @@
     "test": "bash scripts/verify-v2.sh",
     "lint": "eslint src mobile/src --ext .ts,.tsx",
     "typecheck": "tsc --noEmit && tsc --noEmit -p mobile",
-    "test:e2e": "node scripts/e2e.cjs"
+    "test:e2e": "node scripts/e2e.cjs",
+    "jobs": "tsx scripts/process-jobs.ts"
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",

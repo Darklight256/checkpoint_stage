@@ -1,0 +1,61 @@
+# قرارداد نسخه دوم
+
+برای وب، درخواست هم‌مبدأ با نشست کارکنان یا در مسیر `/api/v2?member=1` با نشست مشتری لازم است. اپ از هدر `Authorization: Bearer <token>` صادرشده در ورود موبایل استفاده می‌کند. کنترل نقش در سرور است. شناسه ارسالی کاربر جای هویت نشست را نمی‌گیرد. پاسخ‌ها خصوصی‌اند و در حافظه نهان ذخیره نمی‌شوند. مسیرهای قبلی موبایل همچنان جدا هستند.
+
+| نقش | خواندن با GET | عملیات مجاز با POST |
+|---|---|---|
+| مشتری | `?member=1` مانده، سهم خریدهای خود، سکه، امتیاز، دعوت‌ها، پیام و تیم‌های عضو | عضویت، رضایت، کد، درخواست دستگاه، نظر، دعوت، عضویت تیم، هدف کاپیتان، صف انتظار، خرید، رزرو جایزه و لغو سفارش خود |
+| کارمند | `?section=pay` فیش خود، گردش و درخواست‌ها، رزروها و سفارش‌های باز | خرید، مجوز خرید، اصلاح، برداشت، مساعده، شارژ، لغو معلق خود، تحویل شیفت، استعلام، تسویه و تحویل سفارش |
+| اپراتور | اطلاعات عملیاتی سالن و `?section=checkout` | استعلام، تسویه و بستن خدمت |
+| مدیر | `?section=pay&owner=ID&date=1404-01-15`، `?section=finance&period=month`، `?section=growth&period=week`، نمای پیش‌فرض مدیریت | قرارداد، شیفت، حقوق، تصمیم، پرداخت دستی، سیاست، برگشت، ثبت مالی، ورود فایل، عملیات، پردازش صف و گزارش |
+| مدیر یا صاحب رسید کارمند | `?receipt=ID` تصویر خصوصی JPEG | دسترسی مستقیم به فایل عمومی وجود ندارد |
+
+درخواست JSON حداکثر سه مگابایت است. برای هر عملیات تازه کلید تصادفی مستقل مانند UUID بسازید. پس از قطع اتصال همان کلید و همان بدنه را تکرار کنید. نام و ترتیب فیلدهای عددی و نوع داده را ثابت نگه دارید. کلید با ورودی متفاوت تعارض می‌دهد. نتیجه اولیه در `value` و شناسه پیگیری در `reference` است. برای مانده جاری دوباره GET بزنید. خطاها شامل `error` و `fields` هستند که می‌تواند خطای کلی `form` باشد. پاسخ ۴۰۱ نیازمند ورود، ۴۰۳ محدودیت نقش، ۴۰۹ نیازمند بازخوانی نسخه یا استعلام و ۴۲۲ نیازمند تصحیح است. ۴۰۴ می‌تواند ناشی از خاموش بودن نسخه دوم باشد.
+
+نمونه‌ها ساختگی‌اند و مقادیر داخل نشانه‌های زاویه‌دار باید از پاسخ همان پایگاه جایگزین شوند. هر خط یک درخواست مستقل است. مبالغ تومان صحیح‌اند. زمان ثبت سند به وقت تهران خوانده می‌شود و شناسه‌های نسخه از ردیف جاری می‌آیند.
+
+## عضویت و فروش
+
+دو سطر اول توسط مشتری، دو سطر بعدی در سطح کارکنان و برگشت توسط مدیر اجرا می‌شوند. در استعلام، حد اعتبار مجاز و مبلغ قابل پرداخت پس از مزیت بازمی‌گردد. وجه نقد، اعتبار و سکه باید دقیقاً با آن برابر باشند. نمونه برای فاکتور ششصد هزار تومانی با چهار بازیکن و بدون برداشت است.
+
+```jsonl
+{"action":"join","key":"demo-join-01","alias":"بازیکن","marketing":false,"public":false}
+{"action":"qr","key":"demo-code-01","paid":0,"promo":0}
+{"action":"quote","key":"demo-quote-01","invoiceId":"<invoice>","token":"<token>"}
+{"action":"settle","key":"demo-settle-01","invoiceId":"<invoice>","token":"<token>","hash":"<quote.hash>","cash":600000,"paid":0,"promo":0,"mode":"equal","parts":[{"token":"<token>"},{"token":"<b>"},{"token":"<c>"},{"token":"<d>"}]}
+{"action":"refund","key":"demo-refund-01","invoiceId":"<invoice>","amount":100000,"reason":"اصلاح زمان بازی","source":"cash","version":1}
+```
+
+برای حالت `percentage` وزن هر بازیکن در `weight` و مجموع ۱۰۰ است. در حالت `manual` مجموع وزن‌ها به تومان برابر خالص واجد شرایط بازی است. شناسه مزیت زمانی یا تخفیف را در `benefit` در هر دو درخواست بفرستید. در خرید جایزه و تحویل از شناسه و نسخه همان کالا یا سفارش استفاده کنید.
+
+```jsonl
+{"action":"redeem","key":"demo-shop-01","id":"<item>","version":1}
+{"action":"order","key":"demo-order-01","id":"<order>","version":1,"cancel":true}
+{"action":"station","key":"demo-help-01","device":"<device>","request":"کمک"}
+```
+
+## خرید، برداشت و تأیید
+
+```jsonl
+{"action":"permission","key":"demo-permit-01","category":"repairs","amount":800000,"note":"تعمیر دسته"}
+{"action":"approve","key":"demo-permit-02","id":"<permit>","version":1,"reason":"بررسی قیمت"}
+{"action":"expense","key":"demo-cost-01","category":"repairs","source":"mixed","amount":800000,"petty":500000,"permission":"<permit>","image":"data:image/jpeg;base64,<receipt>"}
+{"action":"approve","key":"demo-cost-02","id":"<expense>","version":1,"reason":"تطبیق رسید"}
+{"action":"withdraw","key":"demo-draw-01","amount":5000000,"note":"درخواست پرداخت"}
+{"action":"approve","key":"demo-draw-02","id":"<withdrawal>","version":1,"reason":"تطبیق مقصد"}
+{"action":"proof","key":"demo-proof-01","id":"<withdrawal>","version":2,"amount":5000000,"success":true,"at":"<YYYY/MM/DD HH:mm>","reference":"<reference>","bank":"<bank>","image":"data:image/png;base64,<proof>"}
+{"action":"cancel","key":"demo-stop-01","id":"<another-pending-request>","version":1,"reason":"انصراف"}
+```
+
+مساعده با `advance` و شرح بازیافت در `recovery` ثبت می‌شود. `fund` کسری تنخواه را با لحاظ مبالغ در بررسی محاسبه می‌کند. `return` خرید را برای اصلاح می‌فرستد و `resubmit` نسخه جدید رسید و شرح را می‌گیرد. `reject` و لغو درخواست تأییدشده توسط مدیر دلیل می‌خواهند. تأیید مجوز خرید قابل پرداخت نیست. هیچ فرمانی انتقال بانکی انجام نمی‌دهد.
+
+## ورود و گزارش
+
+```jsonl
+{"action":"preview","key":"demo-preview-01","file":"<base64>","unit":"تومان","sign":"مثبت","map":"مبلغ=بها"}
+{"action":"commit","key":"demo-import-01","file":"<base64>","unit":"تومان","sign":"مثبت","map":"مبلغ=بها","id":"<preview.id>","hash":"<preview.hash>","skip":"۳","accept":"۵","confirm":true,"reason":"سطر سوم اشتباه و پنجم خرید مستقل است"}
+{"action":"undo","key":"demo-undo-01","id":"<batch>","version":1,"reason":"اصلاح دسته"}
+{"action":"ask","key":"demo-daily-01","question":"جمع‌بندی","period":"day"}
+```
+
+نسخه پیشنهادی سیاست، قانون و پیام را ابتدا بدون `hash` و سپس همان داده را با کلید جدید و هش پیش‌نمایش بفرستید. برای مرور کامل فرمان‌ها به [مسیریاب](../../src/lib/v2/service.ts)، [اعتبارسنجی](../../src/lib/v2/core.ts) و [آزمون اجرایی](../../scripts/acceptance.ts) مراجعه کنید.

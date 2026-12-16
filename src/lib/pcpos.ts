@@ -1,3 +1,4 @@
+import {providerFetch} from "./integration"
 // ─────────────────────────────────────────────────────────────
 // Saman Kish Central PC-POS (SepPay) card-terminal integration.
 // Cloud-mediated: our server calls SepPay, which routes the sale
@@ -53,7 +54,7 @@ async function getToken(creds: PcposCreds): Promise<{ ok: boolean; token?: strin
       password: creds.password,
       scope: SCOPE,
     });
-    const res = await fetch(TOKEN_URL, {
+    const res = await providerFetch(TOKEN_URL, {
       method: "POST",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
@@ -95,7 +96,7 @@ async function receiveIdentifier(
   terminalId: string,
 ): Promise<{ ok: boolean; identifier?: string; error?: string }> {
   try {
-    const res = await fetch(`${TX_BASE}/ReciveIdentifier`, {
+    const res = await providerFetch(`${TX_BASE}/ReciveIdentifier`, {
       method: "POST",
       headers: authHeaders(token, type),
       body: JSON.stringify({ TerminalID: terminalId }),
@@ -120,7 +121,7 @@ async function startPayment(args: {
   identifier: string;
 }): Promise<PcposSaleResult> {
   try {
-    const res = await fetch(`${TX_BASE}/StartPayment`, {
+    const res = await providerFetch(`${TX_BASE}/StartPayment`, {
       method: "POST",
       headers: authHeaders(args.token, args.type),
       body: JSON.stringify({

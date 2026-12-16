@@ -1,3 +1,4 @@
+import {providerFetch} from "./integration"
 // ─────────────────────────────────────────────────────────────
 // ZIBAL payment gateway (IPG) — https://help.zibal.ir
 // Flow: request → redirect to start/{trackId} → callback → verify
@@ -48,7 +49,8 @@ export interface ZibalRequestResult {
 
 export async function zibalRequest(input: ZibalRequestInput): Promise<ZibalRequestResult> {
   try {
-    const res = await fetch(`${BASE}/v1/request`, {
+    if(process.env.NODE_ENV==="production"&&input.merchant==="zibal")throw new Error("درگاه نمونه مجاز نیست")
+    const res = await providerFetch(`${BASE}/v1/request`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -93,7 +95,8 @@ export async function zibalVerify(input: {
   trackId: string;
 }): Promise<ZibalVerifyResult> {
   try {
-    const res = await fetch(`${BASE}/v1/verify`, {
+    if(process.env.NODE_ENV==="production"&&input.merchant==="zibal")throw new Error("درگاه نمونه مجاز نیست")
+    const res = await providerFetch(`${BASE}/v1/verify`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ merchant: input.merchant, trackId: input.trackId }),
