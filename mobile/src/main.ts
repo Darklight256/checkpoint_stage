@@ -1,4 +1,4 @@
-import {syncDrafts,walletPage} from "./wallet"
+import {syncDrafts,walletPage,remote} from "./wallet"
 import { Network } from "@capacitor/network";
 import { Device } from "@capacitor/device";
 import { Camera, CameraResultType, CameraSource } from "@capacitor/camera";
@@ -364,7 +364,7 @@ async function openStart(deviceId: string) {
     <select id="t" class="input">${tariffs.map((t: any) => `<option value="${esc(t.id)}" ${t.id === def?.id ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select>
     <label>تعداد بازیکن</label>
     <input id="n" class="input" type="number" value="1" min="1" inputmode="numeric" />
-    <label>بازیکنان <span style="color:var(--danger)">*</span> <span class="muted xs">(حداقل یک مشتری لازم است)</span></label>
+    <label>بازیکنان (اختیاری برای مهمان)</label>
     <div id="chips" class="row gap" style="flex-wrap:wrap;margin-bottom:6px"></div>
     <div id="picker"></div>
     <div id="serr" class="err"></div>
@@ -373,9 +373,7 @@ async function openStart(deviceId: string) {
       <button id="ok" class="btn primary grow" disabled style="opacity:.5">شروع</button>
     </div>`,
     async () => {
-      if (!players.length) {
-        const e = document.querySelector("#serr") as HTMLElement; if (e) e.textContent = "حداقل یک مشتری اضافه کنید"; return;
-      }
+
       const tariffId = (document.getElementById("t") as HTMLInputElement).value;
       const count = Math.max(players.length, +(document.getElementById("n") as HTMLInputElement).value || players.length);
       const clientRef = uid();
@@ -406,8 +404,8 @@ async function openStart(deviceId: string) {
       : `<span class="muted xs">هنوز مشتری‌ای اضافه نشده</span>`;
     chips.querySelectorAll<HTMLElement>(".pchip").forEach((b) =>
       b.addEventListener("click", () => { players.splice(+b.dataset.i!, 1); renderChips(); }));
-    okBtn.disabled = players.length === 0;
-    okBtn.style.opacity = players.length ? "1" : ".5";
+    okBtn.disabled = false;
+    okBtn.style.opacity = "1";
     if (players.length && +countI.value < players.length) countI.value = String(players.length);
   }
   mountCustomerPicker(sheet.querySelector("#picker") as HTMLElement, customers, (p) => {
@@ -505,7 +503,7 @@ const METHODS = [
   { id: "transfer", label: "کارت‌به‌کارت", icon: "🏦", onlineOnly: false },
   { id: "pos", label: "کارتخوان", icon: "💳", onlineOnly: true },
   { id: "online", label: "لینک آنلاین", icon: "🌐", onlineOnly: true },
-  { id: "wallet", label: "کیف پول", icon: "👛", onlineOnly: false },
+  { id: "wallet", label: "کیف پول", icon: "👛", onlineOnly: true },
 ];
 
 async function paymentSheet(ctx: PaySheetCtx) {
@@ -533,9 +531,16 @@ async function paymentSheet(ctx: PaySheetCtx) {
     </div>
     ${ctx.estimate ? `<div class="hint" style="padding:6px 0 0">برآورد آفلاین؛ مبلغ نهایی پس از اتصال توسط سرور محاسبه می‌شود.</div>` : ""}
 
+    ${boot?.v2&&ctx.invoiceId&&ctx.online?`<details class="card mt"><summary>تسویه باشگاه</summary>
+      <label>کد یک‌بار مصرف<input class="input" id="member"></label>
+      <button id="quote" class="btn ghost">استعلام</button><div id="benefit" role="status"></div>
+      <label>سکه به تومان<input class="input" id="promo" value="0" inputmode="numeric"></label>
+      <label>اعتبار نقدی<input class="input" id="principal" value="0" inputmode="numeric"></label>
+      <label>مبلغ نقد دریافتی<input class="input" id="received" inputmode="numeric"></label>
+      <button class="btn success" id="settle" disabled>تأیید پرداخت باشگاه</button></details>`:""}
     <label>روش پرداخت</label>
     <div class="row gap" style="flex-wrap:wrap">
-      ${METHODS.map((m) => {
+      ${METHODS.filter(m=>!boot?.v2||m.id!=="wallet").map((m) => {
         const disabled = m.onlineOnly && !ctx.online;
         return `<button type="button" class="btn seg mbtn ${m.id === "cash" ? "active" : ""}" data-m="${m.id}" ${disabled ? "disabled style='opacity:.4'" : ""}>${m.icon} ${m.label}</button>`;
       }).join("")}
@@ -569,6 +574,30 @@ async function paymentSheet(ctx: PaySheetCtx) {
     () => submitPayment(ctx, () => method, () => customerId, () => proof));
 
   const sheet = document.querySelector(".sheet")!;
+  const benefit=sheet.querySelector<HTMLElement>("#benefit")
+  if(benefit){
+    const value=(id:string)=>sheet.querySelector<HTMLInputElement>("#"+id)!.value
+    const settle=sheet.querySelector<HTMLButtonElement>("#settle")!
+    const quote=sheet.querySelector<HTMLButtonElement>("#quote")!
+    quote.onclick=async()=>{
+      settle.disabled=true
+      const input={token:value("member"),invoiceId:ctx.invoiceId}
+      try{
+        const {value:q}=await remote({...input,key:uid(),action:"quote"})
+        benefit.textContent=q.tier+" • سقف سکه "+toman(q.limit)+" • اعتبار "+toman(q.credit)+" • مانده "+toman(q.due)
+        const key=uid()
+        settle.disabled=false
+        settle.onclick=async()=>{
+          settle.disabled=true
+          try{
+            await remote({...input,action:"settle",hash:q.hash,promo:value("promo"),paid:value("principal"),cash:value("received"),key})
+            closeModal();await refreshBootstrap()
+          }catch(e){benefit.textContent=e instanceof TypeError?"اتصال قطع است":(e as Error).message;settle.disabled=false}
+        }
+      }catch(e){benefit.textContent=e instanceof TypeError?"اتصال قطع است":(e as Error).message}
+    }
+    sheet.querySelector("#member")!.addEventListener("input",()=>{settle.disabled=true})
+  }
   const setMethod = (m: string) => {
     method = m;
     sheet.querySelectorAll(".mbtn").forEach((x) => x.classList.toggle("active", (x as HTMLElement).dataset.m === m));

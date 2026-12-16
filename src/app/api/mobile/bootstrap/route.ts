@@ -30,6 +30,7 @@ export async function GET(req: Request) {
 
   return NextResponse.json({
     ok: true,
+    v2:process.env.CHECKPOINT_V2==="1",
     serverTime: new Date().toISOString(),
     shop: { name: settings.shopName, lat: settings.shopLat, lng: settings.shopLng },
     devices,

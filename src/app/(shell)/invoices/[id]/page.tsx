@@ -243,7 +243,7 @@ export default async function InvoicePage({
           ) : (
             <div className="card p-5">
               <h3 className="font-semibold mb-3">ثبت پرداخت</h3>
-              <PaymentForm
+              <PaymentForm v2={process.env.CHECKPOINT_V2==="1"}
                 invoiceId={invoice.id}
                 remaining={remaining}
                 players={players}

@@ -85,7 +85,7 @@ export async function report(db:DB,p:Input){
  }
  const sum=(prefix:string)=>Object.entries(accounts).reduce((s,[k,v])=>s+(k.startsWith(prefix)?v.movement:0),0)
  const sales=-sum("sales:"),gross=sales-sum("cogs"),dep=sum("expense:depreciation"),interest=sum("expense:interest"),tax=sum("expense:tax")
- const net=gross-sum("expense:")-sum("reward"),ebit=net+tax+interest,ebitda=ebit+dep
+ const net=gross-sum("expense:")-sum("reward")-sum("redemption"),ebit=net+tax+interest,ebitda=ebit+dep
  const rate=p.rate!==undefined&&p.rate!==""?num(p.rate,-9999,10000000)/10000:undefined
  const assets=[]
  for(const x of await db.asset.findMany({where:{start:{lt:span.lt}}})){

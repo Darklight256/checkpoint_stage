@@ -81,7 +81,7 @@ export default async function WorkerSession({ params }: { params: Promise<{ id: 
         {inv.status !== "paid" && (
           <div className="card p-4">
             <h3 className="font-semibold mb-3">دریافت وجه</h3>
-            <PaymentForm invoiceId={inv.id} remaining={remaining} players={players} cards={cards} posEnabled={settings.pcposEnabled} />
+            <PaymentForm v2={process.env.CHECKPOINT_V2==="1"} invoiceId={inv.id} remaining={remaining} players={players} cards={cards} posEnabled={settings.pcposEnabled} />
           </div>
         )}
 

@@ -30,7 +30,7 @@ export default async function AccountLayout({ children }: { children: React.Reac
           </button>
         </form>
       </div>
-      <AccountNav />
+      <AccountNav v2={process.env.CHECKPOINT_V2==="1"} />
       <div className="mt-5">{children}</div>
     </div>
   );

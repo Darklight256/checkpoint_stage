@@ -48,7 +48,10 @@ export async function applySessionStart(userId: string, a: Json) {
   if (!clientRef) return { ok: false, error: "missing_clientRef" };
 
   const existing = await prisma.session.findUnique({ where: { clientRef } });
-  if (existing) return { clientRef, ok: true, sessionId: existing.id, dedup: true };
+  if(existing){
+    check(existing.createdById===userId&&existing.deviceId===a.deviceId,"شناسه نشست تکراری است",409)
+    return {clientRef,ok:true,sessionId:existing.id,dedup:true}
+  }
 
   let tariffId = a.tariffId as string | undefined;
   if (!tariffId) {
@@ -85,7 +88,10 @@ export async function applySessionStart(userId: string, a: Json) {
   const allCustomerIds = [...new Set([...customerIds.map(String), ...createdIds])];
 
   try {
-    const session = await prisma.session.create({
+    const session = await prisma.$transaction(async tx=>{
+    const changed=await tx.device.updateMany({where:{id:device.id,active:true,status:{in:["free","reserved"]}},data:{status:"in_use"}})
+    check(changed.count,"دستگاه آزاد نیست، ثبت آفلاین نیاز به بررسی دارد",409)
+    return tx.session.create({
       data: {
         deviceId: device.id,
         tariffId,
@@ -103,7 +109,7 @@ export async function applySessionStart(userId: string, a: Json) {
         },
       },
     });
-    await prisma.device.update({ where: { id: device.id }, data: { status: "in_use" } }).catch(() => {});
+    });
     await log(userId, "session.start.mobile", session.id);
     return { clientRef, ok: true, sessionId: session.id };
   } catch (e) {
@@ -130,6 +136,7 @@ export async function applySessionEnd(userId: string, a: Json) {
   let invoiceId = session.invoice?.id;
   let invoiceCode = session.invoice?.code;
 
+  check(session.status!=="canceled","نشست لغو شده است")
   if (session.status !== "ended") {
     const sess = session; // narrowed, non-null for the closures below
     // Clamp the client-supplied end time: must be a valid Date within

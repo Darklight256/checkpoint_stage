@@ -66,7 +66,7 @@ export async function wallet(db:DB,actor:string,owner:string,amount:number,sourc
  check(changed.count,"اعتبار نقدی کافی نیست",409)
  if(enabled()&&amount) await post(db,actor,source,"wallet",reason,{["paid:"+owner]:-amount,[against]:amount})
 }
-export const defaults={tiers:[0,100,250,500,1000,2000],rates:[100,200,300,400,500,600],cap:2000,expiry:30,window:90,budget:500,float:3000000,alert:500000,threshold:500000,sideCap:5000000,base:30000000,limit:2,inactive:30,open:12,close:24,brackets:[500,800,1000,1200,1500]}
+export const defaults={tiers:[0,100,250,500,1000,2000],rates:[100,200,300,400,500,600],cap:2000,expiry:30,window:90,budget:500,float:3000000,alert:500000,threshold:500000,sideCap:5000000,base:30000000,limit:2,inactive:30,open:12,close:24,brackets:[500,800,1000,1200,1500],side:[1000,500,200,15000,10000,500000,500000,500000,500000]}
 export async function policy(db:DB,at=new Date()){
  const d=await db.document.findFirst({where:{kind:"policy",at:{lte:at}},orderBy:[{at:"desc"},{id:"desc"}]})
  return {...defaults,...data(d),id:d?.id||"200"} as typeof defaults&{id:string}
@@ -76,7 +76,7 @@ export function config(input:Input){
  for(const k of Object.keys(defaults) as (keyof typeof defaults)[]){
  const old=defaults[k],v=input[k]??old
  if(Array.isArray(old)){
- const arr=digits(v).split(/[,،]/).map(s=>num(s,0,k==="tiers"?1e8:10000))
+ const arr=digits(v).split(/[,،]/).map((s,i)=>num(s,0,k==="tiers"||k==="side"&&i>2?1e8:10000))
  check(arr.length===old.length&& (k!=="tiers"||arr[0]===0&&arr.every((n,i)=>i===0||n>arr[i-1])),"سطوح را به ترتیب وارد کنید")
  Object.assign(out,{[k]:arr})
  }else Object.assign(out,{[k]:num(v,0,["budget","cap"].includes(k)?10000:9e14,k)})

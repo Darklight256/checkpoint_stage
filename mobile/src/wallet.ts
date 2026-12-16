@@ -5,7 +5,7 @@ import {Camera,CameraResultType,CameraSource} from "@capacitor/camera"
 const esc=(x:unknown)=>String(x??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;")
 const money=(n:number)=>n==null?"نامشخص":n.toLocaleString("fa-IR")+" تومان"
 const labels:Record<string,string>={pending:"منتظر بررسی",approved:"در انتظار واریز",rejected:"رد شده",returned:"برای اصلاح",canceled:"لغو",paid:"انجام شده",withdraw:"برداشت",expense:"خرید",fund:"شارژ",commission:"پاداش",advance:"مساعده"}
-async function remote(payload?:any){
+export async function remote(payload?:any){
  const token=await getToken()
  if(!token)throw Error("ورود لازم است")
  const res=await fetch(API_BASE+"/api/v2",{method:payload?"POST":"GET",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:payload?JSON.stringify(payload):undefined})

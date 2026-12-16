@@ -1,3 +1,4 @@
+import Excel from "exceljs"
 import {parse} from "csv-parse/sync"
 import {Actor,DB,Input,post,add,check,data,day,digest,digits,get,local,num,period,revise,role,str,Fault} from "./core"
 import {book,categories} from "./finance"
@@ -16,7 +17,6 @@ async function rows(file:Buffer,sheet?:string){
  check(!/vbaProject|externalLinks|\.bin$/i.test(file.subarray(pos+46,pos+46+len).toString()),"ماکرو یا پیوند خارجی مجاز نیست")
  pos+=46+len+file.readUInt16LE(pos+30)+file.readUInt16LE(pos+32)
  }
- const Excel=await import("exceljs")
  const wb=new Excel.Workbook()
  await wb.xlsx.load(file as any)
  const ws=sheet?wb.getWorksheet(sheet):wb.worksheets[0]

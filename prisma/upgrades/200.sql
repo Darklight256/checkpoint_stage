@@ -164,6 +164,9 @@ CREATE TRIGGER journal_locked BEFORE UPDATE ON JournalEntry BEGIN SELECT RAISE(A
 CREATE TRIGGER journal_kept BEFORE DELETE ON JournalEntry BEGIN SELECT RAISE(ABORT,'immutable'); END;
 CREATE TRIGGER lines_locked BEFORE UPDATE ON JournalLine BEGIN SELECT RAISE(ABORT,'immutable'); END;
 CREATE TRIGGER lines_kept BEFORE DELETE ON JournalLine BEGIN SELECT RAISE(ABORT,'immutable'); END;
-CREATE TRIGGER audit_locked BEFORE UPDATE ON CommandLog WHEN OLD.result LIKE '{%' AND NEW.result != OLD.result BEGIN SELECT RAISE(ABORT,'immutable'); END;
+CREATE TRIGGER audit_locked BEFORE UPDATE ON CommandLog WHEN OLD.result LIKE '{%' AND (NEW.result != OLD.result OR NEW.actor != OLD.actor OR NEW.action != OLD.action OR NEW.requestId != OLD.requestId OR NEW.hash != OLD.hash OR NEW.at != OLD.at OR NEW.id != OLD.id) BEGIN SELECT RAISE(ABORT,'immutable'); END;
 CREATE TRIGGER audit_kept BEFORE DELETE ON CommandLog BEGIN SELECT RAISE(ABORT,'immutable'); END;
+CREATE TRIGGER lines_sealed BEFORE INSERT ON JournalLine
+WHEN EXISTS(SELECT 1 FROM JournalLine WHERE entryId=NEW.entryId GROUP BY entryId HAVING SUM(amount)=0)
+BEGIN SELECT RAISE(ABORT,'sealed'); END;
 COMMIT;

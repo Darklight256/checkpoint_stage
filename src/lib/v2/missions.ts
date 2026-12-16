@@ -73,6 +73,6 @@ export async function orderDecision(db:DB,a:Actor,p:Input){
  await revise(db,item,item.version,item.state,{...data(item),stock:data(item).stock+1})
  const uses=await db.document.findMany({where:{kind:"use",owner:r.owner,id:{startsWith:r.id+":"}}})
  for(const u of uses)await db.promoLot.update({where:{id:data(u).lot},data:{balance:{increment:data(u).take}}})
- await post(db,a.id,r.id,"cancel","لغو جایزه",{["promo:"+r.owner]:-d.amount,redemption:-d.amount})
+ await post(db,a.id,r.id,"cancel","لغو جایزه",{["promo:"+r.owner]:-d.amount,redemption:d.amount})
  }
 }

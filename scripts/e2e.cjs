@@ -1,0 +1,96 @@
+const {chromium}=require("playwright-core")
+const {PrismaClient}=require("@prisma/client")
+const {randomUUID,createHash}=require("node:crypto")
+const {spawn}=require("node:child_process")
+const assert=require("node:assert/strict")
+const path=require("node:path")
+assert.match(process.env.DATABASE_URL||"",/^file:.*\/checkpoint-[\w-]+\/qa.db$/)
+const db=new PrismaClient()
+const port=3237,base="http://127.0.0.1:"+port,web="http://127.0.0.1:5137"
+const srv=spawn(process.execPath,["node_modules/next/dist/bin/next","start","--hostname","127.0.0.1","-p",port],{env:{...process.env,CHECKPOINT_V2:"1",NODE_ENV:"production"},stdio:"inherit"})
+const vite=spawn(process.execPath,["node_modules/vite/bin/vite.js","--host","127.0.0.1","--port","5137","--strictPort"],{cwd:"mobile",stdio:"inherit"})
+const digest=x=>createHash("sha256").update(x).digest("hex")
+let browser
+async function start(){
+ browser=await chromium.launch({executablePath:process.env.CHROMIUM||"/usr/bin/chromium",args:["--no-sandbox"]})
+ for(const url of [web,base+"/login"]){
+ for(let attempt=0;attempt<60;attempt++){
+ try{if((await fetch(url)).ok)break}catch{}
+ await new Promise(r=>setTimeout(r,300))
+ }
+ }
+ const errors=[]
+ const shots=path.dirname(process.env.DATABASE_URL.slice(5))
+ for(const [id,route,width,expected] of [["boss","/admin/center",1366,"بودجه صدور ماه جاری"],["worker","/worker/wallet",360,"قابل برداشت"],["m0","/account/club",360,"ساخت کد پرداخت"]]){
+ const context=await browser.newContext({viewport:{width,height:820},serviceWorkers:"block"})
+ const token=randomUUID(),expiresAt=new Date(Date.now()+3600000)
+ if(id==="m0")await db.customerSession.create({data:{customerId:id,tokenHash:digest(token),expiresAt}})
+ else await db.mobileToken.create({data:{userId:id,token:"web:"+digest(token),expiresAt}})
+ await context.addCookies([{name:id==="m0"?"gn_cust":"gn_session",value:token,url:base}])
+ const page=await context.newPage()
+ await page.route("**/*",route=>route.request().url().startsWith(base)?route.continue():route.abort())
+ page.on("pageerror",e=>errors.push(e.message))
+ page.setDefaultTimeout(8500)
+ await page.goto(base+route)
+ await page.getByText(expected,{exact:false}).first().waitFor()
+ assert.equal(await page.locator("html").getAttribute("dir"),"rtl")
+ async function fit(){assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),route+" horizontal overflow")}
+ await fit()
+ await page.screenshot({path:shots+"/"+id+".png"})
+ if(id==="boss"){
+ for(const [name,text] of [["کارکنان","کارمند"],["مالی","صورت مالی"],["رشد","عملیات"],["تنظیمات","نسخه جدید سیاست‌ها"]]){
+ await page.getByRole("button",{name,exact:true}).first().click()
+ await page.getByText(text).first().waitFor()
+ await fit()
+ }
+ const file="data:application/octet-stream;base64,"+require("fs").readFileSync("docs/checkpoint-v2/sample.xlsx").toString("base64")
+ const preview=await context.request.post(base+"/api/v2",{data:{action:"preview",key:randomUUID(),file,unit:"تومان"}})
+ assert.equal(preview.status(),200,await preview.text())
+ }
+ if(id==="worker"){
+ const image=await db.evidence.findFirstOrThrow({where:{owner:"worker"}})
+ const addr=base+"/api/v2?receipt="+image.id
+ assert.equal((await context.request.get(addr)).status(),200)
+ const other=await db.mobileToken.create({data:{token:randomUUID(),userId:"other",expiresAt}})
+ assert.equal((await context.request.get(addr,{headers:{Authorization:"Bearer "+other.token}})).status(),403)
+ assert.equal((await context.request.get(base+"/api/v2?owner=other")).status(),403)
+ assert.equal((await context.request.post(base+"/api/v2",{data:{action:"book",key:randomUUID()}})).status(),403)
+ await db.mobileToken.delete({where:{token:"web:"+digest(token)}})
+ assert.equal((await context.request.get(addr)).status(),401)
+ }
+ if(id==="m0"){
+ await page.getByRole("button",{name:"ساخت کد پرداخت"}).click()
+ await page.getByAltText("کد قابل اسکن").waitFor()
+ for(const name of ["جوایز","سالن","دوستان","عضویت"]){await page.getByRole("button",{name,exact:true}).first().click();await fit()}
+ }
+ console.log("PASS RTL",route,width)
+ await context.close()
+ }
+ assert.deepEqual(errors,[])
+ // Isolate the WebView code in a local origin. Route all app traffic to the disposable Next server.
+ const c=await browser.newContext({viewport:{width:360,height:800}})
+ const token=randomUUID(),key=randomUUID()
+ await db.mobileToken.create({data:{token,userId:"worker",expiresAt:new Date(Date.now()+600000)}})
+ const page=await c.newPage()
+ await page.route("**/*",async route=>{
+ const req=route.request(),url=new URL(req.url())
+ if(url.origin===web)return route.continue()
+ if(url.pathname==="/api/v2"){
+ const headers={"Access-Control-Allow-Origin":web,"Access-Control-Allow-Headers":"authorization,content-type","Access-Control-Allow-Methods":"POST,GET,OPTIONS"}
+ if(req.method()==="OPTIONS")return route.fulfill({status:200,headers})
+ const response=await c.request.post(base+"/api/v2",{headers:{Authorization:"Bearer "+token},data:req.postDataJSON()})
+ return route.fulfill({response,headers})
+ }
+ return route.abort()
+ })
+ await page.goto(web+"/src/style.css")
+ await page.evaluate(async token=>{const {store}=await import("/src/store.ts");await store.setSession(token,{id:"worker"},{});await import("/src/wallet.ts")},token)
+ await c.setOffline(true)
+ await page.evaluate(async key=>{const w=await import("/src/wallet.ts");await w.saveDraft("worker",{key,action:"expense",amount:43000,petty:0,category:"other",note:"آزمایشی"})},key)
+ await c.setOffline(false)
+ await page.reload()
+ await page.evaluate(async()=>{const w=await import("/src/wallet.ts");await w.syncDrafts();await w.syncDrafts()})
+ assert.equal(await db.commandLog.count({where:{id:"worker:worker:"+key}}),1)
+ console.log("PASS encrypted IndexedDB restart + reconnect twice")
+}
+start().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{await browser?.close();srv.kill();vite.kill();await db.$disconnect()})

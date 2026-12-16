@@ -18,7 +18,7 @@ async function readCappedText(req: Request, maxBytes: number): Promise<string | 
   const reader = req.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
-  while (true) {
+  for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
     if (value) {

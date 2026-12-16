@@ -1,3 +1,5 @@
+import {offers} from "./offers"
+import {employment} from "./incentives"
 import {growth,growthView} from "./growth"
 import {importer} from "./import"
 import {finance,report} from "./finance"
@@ -6,6 +8,7 @@ import {DB,Actor,Input,add,check,config,data,day,digest,get,json,policy,revise,r
 import {summary,budget,settle,refund,customer,quote} from "./club"
 import {orderDecision,rule,templates} from "./missions"
 export async function execute(db:DB,a:Actor,action:string,p:Input){
+ if(["pass","buy","offer","student","league","fixture","result","goal"].includes(action))return offers(db,a,action,p)
  if(["campaign","waitlist","shift","stock","outage","holiday","drain","ask"].includes(action))return growth(db,a,action,p)
  if(action==="order")return orderDecision(db,a,p)
  if(a.role==="customer")return customer(db,a,action,p)
@@ -13,10 +16,11 @@ export async function execute(db:DB,a:Actor,action:string,p:Input){
  if(action==="finish"){const d=await get(db,str(p.id));check(d?.kind==="service");return revise(db,d,p.version,"fulfilled")}
  if(action==="quote")return quote(db,p)
  if(action==="settle")return settle(db,a,p)
- if(["contract","baseline","salary","bonus","expense","withdraw","fund","advance","approve","proof","reject","return","cancel","adjust","resolve"].includes(action))return payroll(db,a,action,p)
+ if(["resubmit","contract","baseline","salary","bonus","expense","withdraw","fund","advance","approve","proof","reject","return","cancel","adjust","resolve"].includes(action))return payroll(db,a,action,p)
  role(a,"manager")
  if(["book","depreciate","valuation","repair","dispose","vendor"].includes(action))return finance(db,a,action,p)
  if(["preview","commit","undo"].includes(action))return importer(db,a,action,p)
+ if(["attendance","rota","draft","eventProfit","winback","recover"].includes(action))return employment(db,a,action,p)
  if(action==="refund")return refund(db,a,p)
  if(action==="pause"){
  const d=await get(db,str(p.id));check(d&&["rule","shop","campaign","pass","offer"].includes(d.kind))
@@ -38,17 +42,29 @@ export async function view(db:DB,a:Actor,p:Input){
  const devices=await db.device.findMany({where:{active:true},select:{id:true,label:true,status:true},orderBy:{sortOrder:"asc"}})
  if(a.role==="customer"){
  const member=await get(db,"member:"+id)
- const docs=await db.document.findMany({where:{OR:[{owner:id,kind:{in:["order","xp","badge","minutes","consent","service","waitlist","ticket","coins"]}},{kind:{in:["rule","shop","fixture","offer","pass"]},state:"active"}]},orderBy:{at:"desc"}})
+ const docs=await db.document.findMany({where:{OR:[{owner:id,kind:{in:["order","xp","badge","minutes","consent","service","waitlist","ticket","coins"]}},{kind:{in:["rule","shop","fixture","offer","pass","league"]},state:{in:["active","finished"]}}]},orderBy:{at:"desc"}})
  const teams=(await db.document.findMany({where:{kind:"team"}})).filter(t=>data(t).members.includes(id))
+ const teamStatus=[]
+ for(const team of teams){
+ const members=data(team).members
+ const visits=await db.saleShare.findMany({where:{member:{in:members},net:{gt:0},at:{gte:team.at}},select:{invoice:true}})
+ teamStatus.push({id:team.id,visits:new Set(visits.map(v=>v.invoice)).size,captain:team.owner===id})
+ }
  const leaderboard=[]
  for(const m of await db.document.findMany({where:{kind:"member"}}))if(data(m).public)leaderboard.push({alias:data(m).alias,xp:(await summary(db,m.owner)).xp})
- return {id,member,devices,teams,leaderboard:leaderboard.sort((x,y)=>y.xp-x.xp).slice(0,20),docs:docs.map(d=>({...d,owner:undefined})),...await summary(db,id),history:await db.saleShare.findMany({where:{member:id},orderBy:{at:"desc"}}),messages:await db.job.findMany({where:{owner:id,state:{in:["inbox","sent"]}},select:{body:true,due:true},orderBy:{due:"desc"}})}
+ return {id,member,devices,teams,teamStatus,leaderboard:leaderboard.sort((x,y)=>y.xp-x.xp).slice(0,20),docs:docs.map(d=>{
+ const value=data(d)
+ if(d.kind==="rule"){delete value.budget;delete value.audience}
+ return {...d,data:json(value),owner:undefined}
+ }),...await summary(db,id),history:await db.saleShare.findMany({where:{member:id},orderBy:{at:"desc"}}),messages:await db.job.findMany({where:{owner:id,state:{in:["inbox","sent"]}},select:{body:true,due:true},orderBy:{due:"desc"}})}
  }
  role(a,"manager","worker","operator")
  const orders=await db.document.findMany({where:{kind:{in:["order","service"]},state:"active"}})
- const staff={orders,devices,...await workplace(db,a,p)}
+ if(p.section==="checkout")return {available:true}
+ const staff={orders,devices,...await workplace(db,a,p),policy:a.role==="manager"?await policy(db):undefined}
+ if(p.section==="pay")return staff
  if(a.role!=="manager")return staff
  if(p.section==="growth")return {devices,...await growthView(db,p)}
  if(p.section==="finance")return {...await report(db,p),batches:await db.document.findMany({where:{kind:"import"},select:{id:true,at:true,state:true,version:true}})}
- return {...staff,templates,budget:await budget(db),policy:await policy(db),docs:await db.document.findMany({where:{kind:{in:["sale","rule","shop","unfunded","shortfall","feedback","policy","fixture"]}},orderBy:{at:"desc"},take:300})}
+ return {...staff,templates,budget:await budget(db),policy:await policy(db),docs:await db.document.findMany({where:{kind:{in:["sale","rule","shop","unfunded","shortfall","feedback","policy","fixture","team","pass","offer","league"]}},orderBy:{at:"desc"},take:300})}
 }

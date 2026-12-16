@@ -1,5 +1,6 @@
 "use client"
 import {useState} from "react"
+import {Offers} from "./Offers"
 import {Growth} from "./Growth"
 import {Finance} from "./Finance"
 import {Pay} from "./Pay"
@@ -11,12 +12,13 @@ export function Center(){
  if(!v)return status
  const docs=(kind:string)=>v.docs.filter((r:Row)=>r.kind===kind)
  const t=v.templates[template],b=v.budget
- const settings:Row={tiers:"مرز امتیازها",rates:"نرخ سطوح",cap:"حد خرج سکه",expiry:"عمر سکه به روز",window:"دوره امتیاز به روز",budget:"بودجه ماهانه",float:"تنخواه هدف",alert:"هشدار تنخواه",threshold:"حد پیش‌تأیید",sideCap:"سقف جانبی",base:"حقوق پایه",limit:"سقف پیام هفتگی",inactive:"روزهای عدم فعالیت",open:"ساعت باز شدن",close:"ساعت بستن",brackets:"نرخ‌های پلکانی"}
+ const settings:Row={side:"بوفه، رویداد و اشتراک (نرخ)، بازگشت دوم، دستی، عضویت، نظر، صندوق و وظایف (تومان)",tiers:"مرز امتیازها",rates:"نرخ سطوح",cap:"حد خرج سکه",expiry:"عمر سکه به روز",window:"دوره امتیاز به روز",budget:"بودجه ماهانه",float:"تنخواه هدف",alert:"هشدار تنخواه",threshold:"حد پیش‌تأیید",sideCap:"سقف جانبی",base:"حقوق پایه",limit:"سقف پیام هفتگی",inactive:"روزهای عدم فعالیت",open:"ساعت باز شدن",close:"ساعت بستن",brackets:"نرخ‌های پلکانی"}
  const stage=(action:string,p:Row)=>send(action,p,r=>show({action,p,...r}))
  return <main className="space-y-4 text-sm">
  <h1 className="text-xl font-bold">مرکز مدیریت چک‌پوینت</h1>
- <Tabs names={["باشگاه","قواعد","تسویه‌ها","کارکنان","مالی","رشد","تنظیمات"]} active={tab} set={x=>{set(x);show(undefined)}}/>
+ <Tabs names={["باشگاه","قواعد","تسویه‌ها","کارکنان","مالی","رشد","اشتراک و لیگ","تنظیمات"]} active={tab} set={x=>{set(x);show(undefined)}}/>
  {status}
+ {tab==="اشتراک و لیگ"&&<Offers manager v={v} send={send}/>}
  {tab==="رشد"&&<Growth/>}
  {tab==="مالی"&&<Finance/>}
  {tab==="کارکنان"&&<Pay manager/>}

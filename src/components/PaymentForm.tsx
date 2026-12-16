@@ -12,6 +12,7 @@ type Customer = { id: string; fullName: string; phone: string | null; walletBala
 type Method = "cash" | "transfer" | "card" | "online" | "wallet";
 
 interface Props {
+  v2?: boolean;
   invoiceId: string;
   remaining: number;
   players: Customer[];
@@ -27,7 +28,7 @@ const METHODS = [
   { id: "wallet", label: "کیف پول", icon: "👛" },
 ] as const;
 
-export function PaymentForm({ invoiceId, remaining, players, cards = [], posEnabled = false }: Props) {
+export function PaymentForm({ v2, invoiceId, remaining, players, cards = [], posEnabled = false }: Props) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [method, setMethod] = useState<Method>("cash");
@@ -81,9 +82,9 @@ export function PaymentForm({ invoiceId, remaining, players, cards = [], posEnab
 
   return (
     <div className="space-y-4">
-      <Checkout invoiceId={invoiceId}/>
+      {v2&&<Checkout invoiceId={invoiceId}/>}
       <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
-        {METHODS.map((m) => (
+        {METHODS.filter(m=>!v2||m.id!=="wallet").map((m) => (
           <button
             key={m.id}
             onClick={() => setMethod(m.id)}

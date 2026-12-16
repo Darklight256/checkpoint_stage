@@ -24,7 +24,7 @@ export default async function ExpensesPage() {
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">هزینه‌های مجموعه</h1>
-      <ExpenseManager
+      <ExpenseManager v2={process.env.CHECKPOINT_V2==="1"}
         expenses={expenses}
         monthTotal={monthExpenses._sum.amount ?? 0}
         allTimeTotal={allTimeTotal._sum.amount ?? 0}

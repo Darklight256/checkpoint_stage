@@ -1,3 +1,4 @@
+import {incentiveMetrics,baselineDraft} from "./incentives"
 import sharp from "sharp"
 import {DB,Actor,Input,post,add,check,data,digest,get,json,notify,num,period,policy,ratio,revise,role,str,balance,day,digits,local} from "./core"
 import {randomUUID} from "crypto"
@@ -26,6 +27,8 @@ export async function slip(db:DB,owner:string,when=new Date()){
  const c=contracts.find(c=>c.at<=t&&(!c.until||c.until>t))
  if(c)earned+=accrual(data(c).base,days,i)-accrual(data(c).base,days,i-1)
  }
+ const adjustments=await db.document.findMany({where:{kind:"attendance",owner,at:{gte:start,lte:when}}})
+ earned=Math.max(0,earned+adjustments.reduce((s,x)=>s+data(x).amount,0))
  const contract=contracts.find(c=>c.at<=when&&(!c.until||c.until>when))
  const entries=await db.journalLine.findMany({where:{account:{in:["pay:"+owner,"held:"+owner,"petty:"+owner,"reserve:"+owner]},entry:{at:{gte:start,lt:end}}},include:{entry:true},orderBy:{entry:{at:"desc"}}})
  const total=(action:string)=>entries.filter(l=>l.entry.action===action&&l.account==="pay:"+owner).reduce((s,l)=>s-num(l.amount),0)
@@ -33,7 +36,8 @@ export async function slip(db:DB,owner:string,when=new Date()){
  const sales=(await db.document.findMany({where:{kind:"sale",at:{gte:start,lt:end}}})).map(data).filter(x=>x.worker===owner).reduce((s,x)=>s+x.net-x.refunded,0)
  const base=data(await get(db,"baseline:"+owner+":"+key)).amount
  const estimate=base?commission(sales,base,cfg.brackets):null
- return {owner,key,contract:data(contract).base,destination:data(contract).mask,days,jd,earned,sales,base,estimate,target:base?Math.ceil(Math.max(0,base-sales)/(days-jd+1)):null,posted:total("salary"),bonus:total("commission"),reimburse:total("expense"),paid:-entries.filter(l=>l.entry.action==="payout").reduce((s,l)=>s-num(l.amount),0),available,held,petty,reserved:await balance(db,"reserve:"+owner),low:petty<cfg.alert,entries,closed:!!await get(db,"close:"+owner+":"+key)}
+ const side=await incentiveMetrics(db,owner,when)
+ return {owner,key,side,adjustments,contract:data(contract).base,destination:data(contract).mask,days,jd,earned,sales,base,estimate,target:base?Math.ceil(Math.max(0,base-sales)/(days-jd+1)):null,posted:total("salary"),bonus:total("commission"),reimburse:total("expense"),paid:-entries.filter(l=>l.entry.action==="payout").reduce((s,l)=>s-num(l.amount),0),available,held,petty,reserved:await balance(db,"reserve:"+owner),low:petty<cfg.alert,entries,closed:!!await get(db,"close:"+owner+":"+key)}
 }
 async function worker(db:DB,id:unknown){
  const u=await db.user.findFirst({where:{id:str(id),role:"worker",active:true}})
@@ -54,6 +58,7 @@ export async function payroll(db:DB,a:Actor,action:string,p:Input){
  const owner=await worker(db,p.owner)
  check(owner!==a.id,"تأیید شخصی مجاز نیست",403)
  if(action==="contract"){
+ check(!await db.document.count({where:{kind:"close",owner,at:{gte:day(p.start).toJSDate()}}}),"دوره بسته است")
  const start=day(p.start),end=p.end?day(p.end):null
  const card=digits(p.card).replace(/[ -]/g,"")
  check(/^([0-9]{16}|[0-9]{24})$/.test(card)&&p.verified===true&&(!end||end>start),"مقصد و دوره قرارداد را تأیید کنید")
@@ -72,20 +77,21 @@ export async function payroll(db:DB,a:Actor,action:string,p:Input){
  const when=p.date?day(p.date).toJSDate():new Date(),m=period(when),key=owner+":"+m.key
  if(action==="baseline"){
  check(m.start>new Date(),"مبنا باید پیش از دوره ثبت شود")
- return add(db,"baseline",owner,{amount:num(p.amount,1),reason:str(p.reason),policy:cfg.id},"baseline:"+key)
+ return add(db,"baseline",owner,{amount:num(p.amount,1),reason:str(p.reason),draft:await baselineDraft(db,owner,when),policy:cfg.id},"baseline:"+key)
  }
  check(when<=new Date(),"ثبت دوره آینده مجاز نیست")
  const w=await slip(db,owner,when)
  if(action==="salary"){
+ check(!await db.journalLine.count({where:{account:"pay:"+owner,entry:{action:"salary",at:{gt:when,lt:m.end}}}}),"تاریخ پس از آخرین ثبت لازم است")
  check(!w.closed&&w.earned>0,"دوره بسته یا قرارداد ناموجود است",409)
  const delta=w.earned-w.posted
  if(delta)await post(db,a.id,key+":"+m.jd,"salary","حقوق "+m.key,{"expense:payroll":delta,["pay:"+owner]:-delta},when,cfg.id)
- if(m.jd===m.days&&m.end<=new Date())await add(db,"close",owner,{amount:w.earned},"close:"+key)
+ if(m.jd===m.days&&m.end<=new Date())await add(db,"close",owner,{amount:w.earned},"close:"+key,when)
  return {delta}
  }
  check(w.estimate&&m.end<=new Date(),"مبنا یا پایان دوره لازم است")
- const side=num(p.side||0,0,cfg.sideCap)
- return db.payRequest.create({data:{id:"bonus:"+key,owner,kind:"commission",amount:num(w.estimate.amount+side,1),details:json({side,reason:str(p.reason),period:m.key,base:w.base,sales:w.sales,parts:w.estimate.parts,policy:cfg.id})}})
+ const side=num(p.side||w.side.amount,0,cfg.sideCap)
+ return db.payRequest.create({data:{id:"bonus:"+key,owner,kind:"commission",amount:num(w.estimate.amount+side,1),details:json({side,calculation:w.side,reason:str(p.reason),period:m.key,base:w.base,sales:w.sales,parts:w.estimate.parts,policy:cfg.id})}})
  }
  if(["expense","withdraw","fund","advance"].includes(action)){
  role(a,"worker")
@@ -118,6 +124,16 @@ export async function payroll(db:DB,a:Actor,action:string,p:Input){
  check(r,"درخواست یافت نشد",404)
  const {id,owner,kind}=r,n=num(r.amount),petty=num(r.petty),details=JSON.parse(r.details)
  const reason=String(p.reason||"").trim()
+ if(action==="resubmit"){
+ role(a,"worker")
+ check(a.id===owner&&kind==="expense"&&r.state==="returned"&&num(p.version)===r.version,"درخواست قابل اصلاح نیست",409)
+ await add(db,"revision",owner,{request:id,version:r.version,details})
+ if(p.image)details.image=await evidence(db,owner,p.image)
+ details.note=str(p.note)
+ details.exception=!details.image||n>cfg.threshold
+ await db.payRequest.update({where:{id,version:r.version},data:{details:json(details),state:"pending",version:{increment:1}}})
+ return add(db,"decision",owner,{actor:a.id,request:id,state:"pending",reason:"اصلاح مستندات"})
+ }
  if(action==="cancel"&&r.state==="pending"&&owner===a.id)role(a,"worker")
  else {role(a,"manager");check(a.id!==owner,"تأیید شخصی مجاز نیست",403)}
  check(r.version===num(p.version)&&["pending","approved"].includes(r.state),"نسخه درخواست تغییر کرده",409)
@@ -126,8 +142,11 @@ export async function payroll(db:DB,a:Actor,action:string,p:Input){
  check(r.state==="approved"&&kind!=="expense"&&kind!=="commission"&&num(p.amount,1)===n&&p.success===true,"تأیید و مبلغ کامل لازم است")
  proof=digits(str(p.reference)).replace(/\s/g,"")
  check(proof.length>=4,"شماره پیگیری کوتاه است")
- const paidAt=local(new Date(str(p.at)))
+ const timestamp=digits(str(p.at))
+ const match=/^(\d{4}[-/]\d{1,2}[-/]\d{1,2}) (\d{1,2}):(\d{2})$/.exec(timestamp)
+ const paidAt=match?day(match[1]).set({hour:num(match[2],0,23),minute:num(match[3],0,59)}):local(new Date(timestamp))
  check(paidAt.isValid&&paidAt<=local()&&paidAt.toMillis()>=+r.at-60000,"زمان پرداخت نامعتبر")
+ if(kind==="fund")check(n+await balance(db,"petty:"+owner)+await balance(db,"reserve:"+owner)<=cfg.float,"کسری تنخواه تغییر کرده است، درخواست را بازبینی کنید",409)
  details.proof=await evidence(db,owner,p.image)
  details.bank=str(p.bank);details.paidAt=paidAt.toISO()
  const account=kind==="fund"?"petty:":kind==="advance"?"advance:":"held:"
@@ -138,7 +157,8 @@ export async function payroll(db:DB,a:Actor,action:string,p:Input){
  check(r.state==="pending"||action==="cancel"&&a.role==="manager","لغو فقط با مدیر",409)
  if(a.id!==owner)str(reason)
  if(kind==="withdraw")await post(db,a.id,id,"release",reason||"لغو کارمند",{["pay:"+owner]:-n,["held:"+owner]:n})
- if(petty)await add(db,"case",owner,{amount:petty,request:id,reason})
+ if(action==="return")check(kind==="expense","فقط مستندات خرید را می‌توان برگشت داد")
+ if(petty&&action!=="return")await add(db,"case",owner,{amount:petty,request:id,reason})
  state=action==="cancel"?"canceled":action==="return"?"returned":"rejected"
  }else{
  check(action==="approve"&&r.state==="pending","تکرار تأیید ممکن نیست",409)
@@ -172,5 +192,6 @@ export async function workplace(db:DB,a:Actor,p:Input){
  const requests=await db.payRequest.findMany({where,orderBy:{at:"desc"}})
  const decisions=await db.document.findMany({where:{...where,kind:{in:["decision","case","recovery"]}},orderBy:{at:"desc"}})
  const reservations=await db.reservation.findMany({where:{scheduledFor:{gte:local().startOf("day").toJSDate()},status:{in:["confirmed","pending","started"]}},select:{device:{select:{label:true}},scheduledFor:true,durationMinutes:true,numberOfPlayers:true,code:true},orderBy:{scheduledFor:"asc"},take:60})
- return {workers,requests,decisions,reservations,slip:owner?await slip(db,owner,p.date?day(p.date).toJSDate():undefined):null}
+ const liabilities=manager?await Promise.all(workers.map(async u=>({owner:u.id,amount:-await balance(db,"pay:"+u.id)-await balance(db,"held:"+u.id)}))):[]
+ return {workers,liabilities,requests,decisions,reservations,slip:owner?await slip(db,owner,p.date?day(p.date).toJSDate():undefined):null}
 }

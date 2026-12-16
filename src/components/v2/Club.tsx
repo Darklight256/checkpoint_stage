@@ -1,5 +1,6 @@
 "use client"
 import {useState,useEffect} from "react"
+import {Offers} from "./Offers"
 import {Box,Form,Stats,Tabs,Empty,Row,states,info,date,money,fa,ver,useApi} from "./common"
 import QRCode from "qrcode"
 export function QR({value}:{value:string}){
@@ -17,7 +18,8 @@ export function Club(){
  const pref=info(v.member),query=new URLSearchParams(location.search)
  return <main className="space-y-4 text-sm">
  <header className="p-5 rounded-2xl bg-slate-950 text-white space-y-3"><div className="flex justify-between"><h1 className="text-xl font-bold">باشگاه چک‌پوینت</h1><b className="text-teal-300">{v.tier}</b></div><div>{fa(v.xp)} امتیاز XP {v.next&&" • "+fa(v.next-v.xp)+" تا سطح بعد"}</div><progress className="w-full accent-teal-400" value={v.xp} max={v.next||v.xp||1}/><p>بازگشت خرید {fa(v.rate/100)}٪</p></header>
- {status}<Tabs names={["کیف پول","جوایز","سالن","دوستان","عضویت"]} active={tab} set={set}/>
+ {status}<Tabs names={["کیف پول","جوایز","سالن","دوستان","اشتراک و لیگ","عضویت"]} active={tab} set={set}/>
+ {tab==="اشتراک و لیگ"&&<Offers v={v} send={send}/>}
  {(!v.member||tab==="عضویت")&&<Box title="رضایت عضویت و ثبت خرید"><Form fields={{alias:["نام نمایشی",pref.alias],marketing:["پیام تبلیغاتی",pref.marketing,"check"],public:["نمایش نام و امتیاز در رتبه‌بندی",pref.public,"check"]}} label={v.member?"ذخیره رضایت":"عضویت با شماره تأییدشده"} submit={p=>send("join",{...p,version:v.member?.version})}/></Box>}
  {tab==="کیف پول"&&<>
  <Stats items={{"اعتبار نقدی":money(v.paid),"سکه":fa(v.promo/1000),"هزینه واجد شرایط":money(v.spend)}}/>

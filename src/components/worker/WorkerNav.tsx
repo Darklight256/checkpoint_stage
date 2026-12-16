@@ -12,12 +12,12 @@ const ITEMS = [
   { href: "/worker/customers", label: "مشتریان", icon: UsersIcon },
 ];
 
-export function WorkerNav() {
+export function WorkerNav({v2}:{v2?:boolean}) {
   const pathname = usePathname();
   return (
     <nav className="fixed bottom-0 inset-x-0 z-30 bg-bg-card/95 backdrop-blur border-t border-border">
-      <div className="max-w-2xl mx-auto grid grid-cols-5">
-        {ITEMS.map((it) => {
+      <div className={"max-w-2xl mx-auto grid "+(v2?"grid-cols-5":"grid-cols-4")}>
+        {ITEMS.filter(n=>v2||n.href!=="/worker/wallet").map((it) => {
           const active = it.exact ? pathname === it.href : pathname.startsWith(it.href);
           const Icon = it.icon;
           return (

@@ -14,7 +14,7 @@ const ITEMS = [
 ];
 
 // Pill tabs; scroll horizontally on narrow phones (the active pill is kept in view).
-export function AccountNav() {
+export function AccountNav({v2}:{v2?:boolean}) {
   const pathname = usePathname();
   const activeRef = useRef<HTMLAnchorElement>(null);
 
@@ -24,7 +24,7 @@ export function AccountNav() {
 
   return (
     <nav className="-mx-4 px-4 flex gap-2 overflow-x-auto pb-1" style={{ scrollbarWidth: "none" }}>
-      {ITEMS.map((it) => {
+      {ITEMS.filter(n=>v2||n.href!=="/account/club").map((it) => {
         const active = it.exact ? pathname === it.href : pathname.startsWith(it.href);
         return (
           <Link

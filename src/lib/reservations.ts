@@ -1,4 +1,4 @@
-import {wallet} from "./v2/core"
+import {enabled,wallet} from "./v2/core"
 import {randomUUID} from "node:crypto"
 // Reservation engine. Server only — imported by actions, route handlers and
 // pages; it is NOT a "use server" module, so nothing here is callable from the
@@ -317,8 +317,14 @@ async function loadBusy(db: Db, deviceIds: string[], dates: string[], s: ShopSet
     select: { deviceId: true },
   });
   const key = (r: (typeof rows)[number]) => `${r.deviceId}|${r.startsAt.getTime()}`;
+  const booked=new Set(rows.filter((r) => !own(r)).map(key))
+  if(enabled()){
+    const blocks=await db.document.findMany({where:{kind:{in:["holiday","outage"]},at:{lt:last.end},until:{gt:first.start}}})
+    for(const device of deviceIds)for(const date of dates)for(const slot of generateSlots(date,s))
+      if(blocks.some(b=>(b.kind==="holiday"||device===b.owner)&&+slot<+b.until!&&+slot+HOUR_MS>+b.at))booked.add(device+"|"+slot.getTime())
+  }
   return {
-    booked: new Set(rows.filter((r) => !own(r)).map(key)),
+    booked,
     ownHeld: new Set(rows.filter(own).map(key)),
     inUse: new Set(sessions.map((x) => x.deviceId)),
   };
@@ -505,6 +511,7 @@ async function prepareBooking(
 
   // Friendly early check; the unique constraint is the real guard. The
   // customer's own pending holds don't count — creating a new one cancels them.
+  if(enabled()&&await db.document.count({where:{OR:[{kind:"holiday"},{kind:"outage",owner:deviceId}],at:{lt:new Date(+start+hours*HOUR_MS)},until:{gt:start}}}))return fail("در این بازه دستگاه یا مجموعه تعطیل است")
   const taken = await db.reservationSlot.count({
     where: {
       deviceId,
@@ -649,6 +656,7 @@ async function insertReservation(
     try {
       const id = await prisma.$transaction(async (tx) => {
         if (before) await before(tx);
+        if(enabled()&&await tx.document.count({where:{OR:[{kind:"holiday"},{kind:"outage",owner:data.deviceId}],at:{lt:new Date(+slots[slots.length-1]+HOUR_MS)},until:{gt:slots[0]}}}))throw new Abort(SLOT_TAKEN)
         const r = await tx.reservation.create({ data: { ...data, code }, select: { id: true } });
         await tx.reservationSlot.createMany({
           data: slots.map((startsAt) => ({ deviceId: data.deviceId, startsAt, reservationId: r.id })),
@@ -658,6 +666,7 @@ async function insertReservation(
       });
       return { ok: true, id, code };
     } catch (e) {
+      if (e instanceof Abort) return fail(e.message);
       const t = uniqueTarget(e);
       if (t !== null && isSlotTarget(t)) return fail(SLOT_TAKEN);
       if (t !== null && t.includes("code")) continue;

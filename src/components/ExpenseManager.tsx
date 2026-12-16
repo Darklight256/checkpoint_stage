@@ -27,12 +27,13 @@ const CATEGORIES: Record<string, string> = {
 };
 
 interface Props {
+  v2?:boolean;
   expenses: Expense[];
   monthTotal: number;
   allTimeTotal: number;
 }
 
-export function ExpenseManager({ expenses, monthTotal, allTimeTotal }: Props) {
+export function ExpenseManager({ v2,expenses, monthTotal, allTimeTotal }: Props) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -81,7 +82,7 @@ export function ExpenseManager({ expenses, monthTotal, allTimeTotal }: Props) {
                     <td className="p-3 text-fg-muted">{toJalaliDateTime(e.paidAt)}</td>
                     <td className="p-3 text-fg-muted">{e.createdBy.fullName}</td>
                     <td className="p-3">
-                      <DeleteBtn id={e.id} />
+                      {!v2&&<DeleteBtn id={e.id} />}
                     </td>
                   </tr>
                 ))

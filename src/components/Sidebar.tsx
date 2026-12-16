@@ -31,13 +31,14 @@ const NAV = [
 ];
 
 interface SidebarProps {
+  v2?: boolean;
   user: { fullName: string; username: string; role: string };
   shopName: string;
   // Today's remaining confirmed reservations (badge on "رزروها").
   reservationCount?: number;
 }
 
-export function Sidebar({ user, shopName, reservationCount = 0 }: SidebarProps) {
+export function Sidebar({ v2,user, shopName, reservationCount = 0 }: SidebarProps) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
   const [count, setCount] = useState(reservationCount);
@@ -55,7 +56,7 @@ export function Sidebar({ user, shopName, reservationCount = 0 }: SidebarProps) 
     };
   }, [pathname]);
   const isManager = user.role === "manager";
-  const items = NAV.filter((n) => !n.managerOnly || isManager);
+  const items = NAV.filter(n=>(v2||n.href!=="/admin/center")&&(!n.managerOnly||isManager));
   const main = items.filter((i) => i.group === "main");
   const admin = items.filter((i) => i.group === "admin");
 

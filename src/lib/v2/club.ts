@@ -1,3 +1,4 @@
+import {benefit,consume} from "./offers"
 import {randomBytes} from "crypto"
 import {invoiceRemaining} from "../invoice-balance"
 import {priceSession} from "../session-pricing"
@@ -19,7 +20,7 @@ export async function budget(db:DB,now=new Date()){
  const cfg=await policy(db,now),{start,end}=period(now),range={gte:start,lt:end}
  const sales=-await balance(db,"sales:game",range),issued=await balance(db,"reward",range),limit=ratio(Math.max(0,sales),cfg.budget)
  const outstanding=num((await db.promoLot.aggregate({where:{expires:{gt:now}},_sum:{balance:true}}))._sum.balance??0)
- return {sales,issued,limit,outstanding,headroom:Math.max(0,limit-issued),redeemed:await balance(db,"redemption",range)}
+ return {sales,issued,limit,outstanding,headroom:Math.max(0,limit-issued),redeemed:-await balance(db,"redemption",range)}
 }
 export async function award(db:DB,actor:string,owner:string,id:string,value:number,reason:string){
  if(!value)return
@@ -41,7 +42,7 @@ export async function spend(db:DB,actor:string,owner:string,amount:number,source
  await add(db,"use",owner,{source,lot:lot.id,take},source+":"+lot.id)
  left-=take;if(!left)break
  }
- await post(db,actor,source,"redeem","مصرف سکه",{["promo:"+owner]:amount,redemption:amount})
+ await post(db,actor,source,"redeem","مصرف سکه",{["promo:"+owner]:amount,redemption:-amount})
 }
 async function invoice(db:DB,id:string){
  const row=await db.invoice.findUnique({where:{id},include:{payments:{where:{status:"completed"}},session:{include:{players:true,reservation:true}}}})
@@ -54,10 +55,13 @@ export async function quote(db:DB,p:Input){
  check(token?.state==="active"&&token.until&&token.until>new Date(),"کد عضویت معتبر نیست",409)
  const member=token.owner,profile=await summary(db,member),cfg=await policy(db)
  const eligible=Math.max(0,inv.totalAmount-inv.session.menuTotal)
- const limit=Math.min(due,profile.promo,Math.floor(eligible*cfg.cap/10000),data(token).promo)
- const credit=Math.min(due,profile.paid,data(token).paid)
- const terms={invoiceId:inv.id,token:token.id,due,limit,credit,rate:profile.rate,version:cfg.id}
- return {due,limit,credit,tier:profile.tier,expires:token.until,hash:digest(json(terms))}
+ const b=await benefit(db,member,p,eligible,inv.session.billedMinutes,inv.session.startedAt)
+ check(!b||b.discount<=due&&b.discount>0,"مانده کمتر از ارزش مزیت است")
+ const remaining=due-(b?.discount||0)
+ const limit=b?0:Math.min(due,profile.promo,Math.floor(eligible*cfg.cap/10000),data(token).promo)
+ const credit=Math.min(remaining,profile.paid,data(token).paid)
+ const terms={b,invoiceId:inv.id,token:token.id,due,limit,credit,rate:profile.rate,version:cfg.id}
+ return {due:remaining,benefit:b,limit,credit,tier:profile.tier,expires:token.until,hash:digest(json(terms))}
 }
 export async function settle(db:DB,a:Actor,p:Input){
  role(a,"worker","manager","operator")
@@ -69,12 +73,13 @@ export async function settle(db:DB,a:Actor,p:Input){
  const cash=q.due-promo-paid
  check(num(p.cash,0)===cash,"باقیمانده با فاکتور سازگار نیست",409)
  await revise(db,token,1,"used")
+ if(q.benefit)await consume(db,a,q.benefit,id)
  if(promo)await spend(db,a.id,owner,promo,id)
  if(paid)await wallet(db,a.id,owner,-paid,id,"تسویه بازی","clearing")
- for(const [method,amount] of Object.entries({promo,wallet:paid,cash})){
+ for(const [method,amount] of Object.entries({promo,wallet:paid,cash,benefit:q.benefit?.discount||0})){
  if(amount)await db.payment.create({data:{method,amount,sessionId:inv.sessionId,invoiceId:id,customerId:owner,createdById:a.id}})
  }
- await db.invoice.update({where:{id},data:{paidAmount:{increment:q.due},status:"paid"}})
+ await db.invoice.update({where:{id},data:{paidAmount:{increment:q.due+(q.benefit?.discount||0)},status:"paid"}})
  const parts=Array.isArray(p.parts)?p.parts as Input[]:[]
  const players:string[]=[],weights:number[]=[]
  const mode=str(p.mode||"equal")
@@ -86,7 +91,7 @@ export async function settle(db:DB,a:Actor,p:Input){
  players.push(d.owner);weights.push(mode==="equal"?1:num(part.weight,1))
  }
  if(!players.length){players.push(owner);weights.push(1)}
- const eligible=Math.max(0,inv.totalAmount-inv.session.menuTotal-promo)
+ const eligible=Math.max(0,inv.totalAmount-inv.session.menuTotal-promo-(q.benefit?.discount||0))
  if(mode!=="equal")check(weights.reduce((s,w)=>s+w,0)===(mode==="percentage"?100:eligible),"جمع سهم‌ها درست نیست")
  const shares=allocate(eligible,weights)
  for(const [i,customerId] of players.entries()){
@@ -104,14 +109,23 @@ export async function recognize(db:DB,id:string,actor:string,players:string[]=[]
  const cfg=await policy(db),lines:Record<string,number>={deposit:inv.depositApplied}
  let promo=0
  for(const pay of inv.payments){
- const key=pay.method==="promo"?"redemption":pay.method==="wallet"?"clearing":pay.method==="cash"?"cash":"bank"
+ const key=["promo","benefit"].includes(pay.method)?"redemption":pay.method==="wallet"?"clearing":pay.method==="cash"?"cash":"bank"
  lines[key]=(lines[key]||0)+pay.amount
  if(key==="redemption")promo+=pay.amount
  }
  const buffet=Math.min(inv.totalAmount,inv.session.menuTotal),net=inv.totalAmount-buffet-promo
  lines["sales:game"]=-net;lines["sales:buffet"]=-buffet;lines.redemption=0
  if(inv.totalAmount>promo)await post(db,actor,id,"sale","تسویه "+inv.code,lines,new Date(),cfg.id)
- await add(db,"sale",actor,{net,buffet,promo,refunded:0,game,worker:inv.session.createdById,tariff:inv.session.tariffId},"sale:"+id)
+ let cogs:number|null=0
+ const orders=await db.menuOrder.findMany({where:{sessionId:inv.sessionId}})
+ for(const order of orders){
+ const last=await db.document.findFirst({where:{owner:order.menuItemId,kind:"stock",at:{lte:order.createdAt}},orderBy:{at:"desc"}})
+ if(!last){cogs=null;break}
+ cogs+=ratio(data(last).amount,order.quantity,data(last).qty)
+ }
+ if(cogs)await post(db,actor,id,"cogs","بهای کالای فروش‌رفته",{cogs,inventory:-cogs})
+ const rota=await db.document.findFirst({where:{kind:"rota",at:{lte:inv.session.startedAt},until:{gt:inv.session.startedAt}},orderBy:{id:"asc"}})
+ await add(db,"sale",actor,{net,buffet,promo,cogs,refunded:0,game,worker:rota?.owner||inv.session.createdById,attribution:rota?.id||"creator",tariff:inv.session.tariffId},"sale:"+id)
  if(!players.length){
  const payers=[...new Set(inv.payments.map(p=>p.customerId).filter((x):x is string=>!!x))]
  if(payers.length===1&&data(await get(db,"member:"+payers[0])).consent){players=payers;weights=[1]}
@@ -186,7 +200,12 @@ export async function customer(db:DB,a:Actor,action:string,p:Input){
  await add(db,"qr",id,{promo:num(p.promo??0,0),paid:num(p.paid??0,0)},"qr:"+digest(token),new Date(),until)
  return {token,until}
  }
- if(action==="feedback")return add(db,"feedback",id,{score:num(p.score,1,5),text:str(p.text)})
+ if(action==="feedback"){
+ const score=num(p.score,1,5)
+ const row=await add(db,"feedback",id,{score,text:str(p.text)})
+ if(score<=2)await add(db,"service",id,{title:"پیگیری نارضایتی مشتری",feedback:row.id})
+ return row
+ }
  if(action==="refer"){
  const inviter=await get(db,"member:"+str(p.inviter))
  check(inviter&&inviter.owner!==id&&!await db.saleShare.count({where:{member:id}}),"دعوت معتبر نیست")
