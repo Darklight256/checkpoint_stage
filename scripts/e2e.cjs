@@ -98,6 +98,8 @@ async function start() {
     await page.screenshot({ path: shots + "/" + id + ".png" });
     if (id === "boss") {
       for (const [name, text] of [
+        ["سوابق پیشین", "تطبیق سوابق پیشین"],
+        ["لیست مشتریان ۲", "پرداخت ده‌برابر در ردیف"],
         ["کارکنان", "کارمند"],
         ["مالی", "تطبیق ردیف‌های بدون سند متناظر"],
         ["دارایی", "سوابق دارایی"],
@@ -109,6 +111,20 @@ async function start() {
         await page.getByText(text).first().waitFor();
         await fit();
       }
+      await page
+        .getByRole("button", { name: "سوابق پیشین", exact: true })
+        .click();
+      await page
+        .getByRole("button", { name: "لیست مشتریان ۲", exact: true })
+        .click();
+      await page
+        .getByLabel("موارد نیازمند بررسی")
+        .selectOption({ label: "پرداخت ده‌برابر" });
+      await page.getByText("۱ ردیف • صفحه ۱").waitFor();
+      await page.setViewportSize({ width: 360, height: 800 });
+      await fit();
+      await page.setViewportSize({ width: 1366, height: 820 });
+      console.log("PASS manager archive filters and narrow RTL");
       const file =
         "data:application/octet-stream;base64," +
         require("fs")

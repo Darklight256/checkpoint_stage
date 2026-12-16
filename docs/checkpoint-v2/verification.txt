@@ -165,3 +165,47 @@ PASS offline sale + receipt + encrypted IndexedDB restart + reconnect twice
 PASS HTTP offline expense approval, reimbursement and consented split tender replay
 70 balanced journal entries after E2E
 آزمون بومی گوشی و انتقال واقعی پایگاه اجرا نشده‌اند.
+
+آزمون تکمیلی بایگانی با داده ساختگی
+
+> gamenet-management@0.1.0 typecheck
+> tsc --noEmit && tsc --noEmit -p mobile
+
+
+> gamenet-management@0.1.0 lint
+> eslint src mobile/src --ext .ts,.tsx
+
+Exit code 0 for typecheck and lint
+PASS T01
+PASS T02
+PASS T04
+PASS T03
+PASS T05
+PASS T06
+PASS T07
+PASS T08
+PASS T11
+PASS T09
+PASS T10
+PASS T12 server replay
+PASS T13
+PASS T14
+PASS T15
+PASS T16
+PASS isolated archive, mixed units, control total, tenfold, empty formula, replay, masking and roles
+65 balanced journal entries
+ALL RESERVATION CHECKS PASSED
+✅ ALL CHECKS PASSED
+Restore byte comparison passed. QA database: <test-dir>/qa.db
+   ▲ Next.js 15.5.31
+Browserslist: browsers data (caniuse-lite) is 8 months old. Please run:
+ ✓ Compiled successfully in 8.8s
+ ✓ Generating static pages (6/6)
+PASS manager archive filters and narrow RTL
+PASS RTL /admin/center 1366
+PASS RTL /worker/wallet 360
+PASS RTL /account/club 360
+PASS Android bundled web assets in Chromium: login, 5 stations, 4 tabs, wallet, expense revision, RTL, reload
+PASS offline sale + receipt + encrypted IndexedDB restart + reconnect twice
+PASS HTTP offline expense approval, reimbursement and consented split tender replay
+70 balanced journal entries after E2E

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import sharp from "sharp";
+import Excel from "exceljs";
 import { prisma as db } from "../src/lib/prisma";
 import {
   Actor,
@@ -1207,6 +1208,98 @@ async function main() {
   await run(manager, "pause", { id: funded.id, version: 3 });
   check(
     "reserved mission budget, stale preview, pause, reactivation and overcommit",
+  );
+  const synthetic = new Excel.Workbook();
+  const commonColumns = [
+    "ردیف",
+    "نام",
+    "شماره همراه",
+    "کنسول شماره",
+    "ساعت شروع",
+    "ساعت پایان",
+    "تعداد دسته",
+    "زمان",
+  ];
+  const sample = [
+    1,
+    "آزمایشی",
+    "09120000000",
+    "کنسول آزمایش",
+    "13:00",
+    "14:00",
+    1,
+    60,
+  ];
+  const older = synthetic.addWorksheet("لیست مشتریان", { state: "hidden" });
+  older.addRow([
+    ...commonColumns,
+    "قدیم",
+    "قابل پرداخت",
+    "الف",
+    "ب",
+    "شماره دانشجویی",
+    "ج",
+    "پرداخت شده",
+    "تخفیف",
+    "تاریخ",
+  ]);
+  older.addRow([
+    ...sample,
+    0,
+    500000,
+    0,
+    0,
+    "123456789",
+    null,
+    500000,
+    0,
+    "۱۴۰۴/۱۰/۰۱",
+  ]);
+  const newer = synthetic.addWorksheet("لیست مشتریان ۲");
+  newer.addRow([
+    ...commonColumns,
+    "قابل پرداخت",
+    "شماره دانشجویی",
+    "پرداخت شده",
+    "تاریخ",
+  ]);
+  newer.addRow([...sample, 50000, null, 500000, "1405/03"]);
+  newer.addRow([...sample, 50000, null, 0]);
+  newer.addRow([null, null, null, null, null, null, null, 220000, 700000]);
+  newer.addRow([null, null, null, null, null, null, null, { formula: "1/0" }]);
+  for (const name of ["اطلاعات کنسول‌ها", "تخفیف‌ها", "پیشنهادات", "حساب"])
+    synthetic.addWorksheet(name).addRow(["عنوان", "مبلغ"]);
+  synthetic
+    .getWorksheet("حساب")!
+    .addRow(["کنترل", { formula: "500000", result: 500000 }]);
+  const fileInput = {
+    file: Buffer.from(await synthetic.xlsx.writeBuffer()).toString("base64"),
+  };
+  await assert.rejects(run(worker, "previewArchive", fileInput));
+  await assert.rejects(view(db, worker, { section: "archive" }));
+  await assert.rejects(view(db, member, { section: "archive" }));
+  const beforeCount = await db.journalEntry.count();
+  const reviewDraft = await run(manager, "previewArchive", fileInput);
+  assert.equal(reviewDraft.summary.sheets[0].total, 50000);
+  assert.equal(reviewDraft.summary.controlMatched, true);
+  assert.equal(reviewDraft.summary.sheets[1].total, 500000);
+  assert.equal(reviewDraft.summary.sheets[1].count, 2);
+  assert.equal(reviewDraft.summary.sheets[1].unassigned, 1);
+  assert.equal(reviewDraft.summary.sheets[1].zeros, 1);
+  assert.deepEqual(reviewDraft.summary.sheets[1].tenfold, [2]);
+  await assert.rejects(
+    run(manager, "stageArchive", { ...fileInput, hash: "invalid" }),
+  );
+  const archiveInput = { ...fileInput, hash: reviewDraft.hash };
+  await run(manager, "stageArchive", archiveInput);
+  assert.equal((await run(manager, "stageArchive", archiveInput)).replay, true);
+  const staged = (await view(db, manager, { section: "archive" })) as any;
+  assert.equal(staged.versions.length, 1);
+  assert.equal(staged.visits[0].rows[0].raw[2], "•••• 0000");
+  assert.equal(staged.visits[0].rows[0].raw[12], "ثبت شده");
+  assert.equal(await db.journalEntry.count(), beforeCount);
+  check(
+    "isolated archive, mixed units, control total, tenfold, empty formula, replay, masking and roles",
   );
   const entries = await db.journalEntry.findMany({ include: { lines: true } });
   for (const e of entries)

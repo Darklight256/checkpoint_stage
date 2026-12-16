@@ -1,3 +1,4 @@
+import { archiveView, stageArchive } from "./archive";
 import { makeCombo, requestCombo, finishService } from "./hall";
 import { groupView } from "./groups";
 import { maintain, evaluateCampaign } from "./jobs";
@@ -101,6 +102,15 @@ export async function execute(db: DB, a: Actor, action: string, p: Input) {
   )
     return payroll(db, a, action, p);
   role(a, "manager");
+  if (action === "previewArchive" || action === "stageArchive") {
+    const file = Buffer.from(str(p.file, 2800000).split(",").pop()!, "base64");
+    return stageArchive(
+      db,
+      a,
+      file,
+      action === "stageArchive" ? str(p.hash) : undefined,
+    );
+  }
   if (action === "referralReview") {
     const ref = await get(db, str(p.id));
     check(
@@ -224,6 +234,7 @@ export async function execute(db: DB, a: Actor, action: string, p: Input) {
   check(false, "عملیات نامعتبر");
 }
 export async function view(db: DB, a: Actor, p: Input) {
+  if (p.section === "archive") return archiveView(db, a, p.id);
   const id = a.id;
   const devices = await db.device.findMany({
     where: { active: true },

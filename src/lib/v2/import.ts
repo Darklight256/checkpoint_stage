@@ -35,29 +35,36 @@ const headers: Record<string, string> = {
   residual: "اسقاط",
   state: "وضعیت",
 };
+export async function readWorkbook(file: Buffer) {
+  check(
+    file.length <= 2100000 && file.subarray(0, 2).toString() === "PK",
+    "پرونده اکسل معتبر لازم است",
+  );
+  // Inspect uncompressed sizes before handing the zip to the worksheet parser.
+  const end = file.lastIndexOf(Buffer.from("504b0506", "hex"));
+  check(end > 0 && end + 22 <= file.length, "ساختار پرونده نامعتبر است");
+  let pos = file.readUInt32LE(end + 16),
+    size = 0;
+  for (let i = 0; i < file.readUInt16LE(end + 10); i++) {
+    check(pos + 46 <= end && file.readUInt32LE(pos) === 0x02014b50);
+    size += file.readUInt32LE(pos + 24);
+    check(size <= 16000000 && i < 300, "پرونده فشرده بزرگ است");
+    const len = file.readUInt16LE(pos + 28);
+    check(
+      !/vbaProject|externalLinks|\.bin$/i.test(
+        file.subarray(pos + 46, pos + 46 + len).toString(),
+      ),
+      "ماکرو یا پیوند خارجی مجاز نیست",
+    );
+    pos += 46 + len + file.readUInt16LE(pos + 30) + file.readUInt16LE(pos + 32);
+  }
+  const wb = new Excel.Workbook();
+  await wb.xlsx.load(file as any);
+  return wb;
+}
 async function rows(file: Buffer, sheet?: string) {
   if (file.subarray(0, 2).toString() === "PK") {
-    // Inspect uncompressed sizes before handing the zip to the worksheet parser.
-    const end = file.lastIndexOf(Buffer.from("504b0506", "hex"));
-    check(end > 0 && end + 22 <= file.length, "ساختار پرونده نامعتبر است");
-    let pos = file.readUInt32LE(end + 16),
-      size = 0;
-    for (let i = 0; i < file.readUInt16LE(end + 10); i++) {
-      check(pos + 46 <= end && file.readUInt32LE(pos) === 0x02014b50);
-      size += file.readUInt32LE(pos + 24);
-      check(size <= 16000000 && i < 300, "پرونده فشرده بزرگ است");
-      const len = file.readUInt16LE(pos + 28);
-      check(
-        !/vbaProject|externalLinks|\.bin$/i.test(
-          file.subarray(pos + 46, pos + 46 + len).toString(),
-        ),
-        "ماکرو یا پیوند خارجی مجاز نیست",
-      );
-      pos +=
-        46 + len + file.readUInt16LE(pos + 30) + file.readUInt16LE(pos + 32);
-    }
-    const wb = new Excel.Workbook();
-    await wb.xlsx.load(file as any);
+    const wb = await readWorkbook(file);
     const ws = sheet ? wb.getWorksheet(sheet) : wb.worksheets[0];
     check(
       ws && ws.rowCount <= 1001 && ws.columnCount <= 80,

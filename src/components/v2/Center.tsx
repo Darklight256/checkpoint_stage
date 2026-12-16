@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { Offers } from "./Offers";
 import { Growth } from "./Growth";
+import { Archive } from "./Archive";
 import { Finance } from "./Finance";
 import { Pay } from "./Pay";
 import {
@@ -65,6 +66,7 @@ export function Center({ period }: { period?: string }) {
           "تسویه‌ها",
           "کارکنان",
           "مالی",
+          "سوابق پیشین",
           "رشد",
           "اشتراک و لیگ",
           "تنظیمات",
@@ -79,6 +81,7 @@ export function Center({ period }: { period?: string }) {
       {tab === "اشتراک و لیگ" && <Offers manager v={v} send={send} />}
       {tab === "رشد" && <Growth period={period} />}
       {tab === "مالی" && <Finance />}
+      {tab === "سوابق پیشین" && <Archive />}
       {tab === "کارکنان" && <Pay manager />}
       {tab === "باشگاه" && (
         <>
