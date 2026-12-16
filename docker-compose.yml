@@ -14,10 +14,7 @@ services:
     environment:
       - NODE_ENV=production
       - DATABASE_URL=file:/data/dev.db
-      - SEED_ON_BOOT=1
-      - SEED_DEMO_DATA=1
-      - ALLOW_MOCK_GATEWAY=1
-      - DEFAULT_OPERATOR_PASSWORD=1234
+      - CHECKPOINT_V2=0
       - SHOP_NAME=گیم نت چک‌پوینت
       - TZ=Asia/Tehran
     healthcheck:

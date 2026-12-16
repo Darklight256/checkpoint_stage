@@ -60,7 +60,6 @@ export async function requestOtp(
 
   // DEV ONLY: no SMS key outside production → show the code on screen.
   if (process.env.NODE_ENV !== "production" && !settings.kavenegarApiKey) {
-    console.info(`[otp] DEV code for ${phone}: ${issued.code}`);
     return { ok: true, cooldownSec: RESEND_SEC, phone, devCode: issued.code };
   }
 

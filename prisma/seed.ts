@@ -1,3 +1,4 @@
+if(process.env.NODE_ENV==="production")throw new Error("نمونه در محیط اصلی ممنوع است")
 import { PrismaClient } from "@prisma/client";
 import { createHash } from "crypto";
 

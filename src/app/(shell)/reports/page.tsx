@@ -1,3 +1,4 @@
+import { requireManager } from "@/lib/auth"
 import { prisma } from "@/lib/prisma";
 import { formatToman, formatDuration } from "@/lib/format";
 import { startOfDay, endOfDay, toJalali } from "@/lib/jalali";
@@ -11,6 +12,7 @@ interface SearchParams {
 }
 
 export default async function ReportsPage(props: { searchParams: Promise<SearchParams> }) {
+  await requireManager();
   const params = await props.searchParams;
 
   // Default to last 7 days

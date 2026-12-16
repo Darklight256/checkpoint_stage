@@ -3,17 +3,15 @@
 
 import { cookies } from "next/headers";
 import { prisma } from "./prisma";
-import { createHash, createHmac, timingSafeEqual } from "crypto";
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from "crypto";
 
 const SESSION_COOKIE = "gn_session";
 const SESSION_DAYS = 30;
 
-// HMAC secret for signing the session cookie. Set SESSION_SECRET in the
-// deploy environment; the fallback only keeps dev working.
-const SESSION_SECRET = process.env.SESSION_SECRET || "chkpnt-default-session-secret-change-me";
-
-export function hashPassword(password: string): string {
-  return createHash("sha256").update(password + "::gamenet-salt").digest("hex");
+function sessionHash(raw:string){return "web:"+createHash("sha256").update(raw).digest("hex")}
+export function hashPassword(password:string){
+ const salt=randomBytes(16).toString("hex")
+ return salt+":"+scryptSync(password,salt,64).toString("hex")
 }
 
 function constantTimeEqual(a: string, b: string): boolean {
@@ -23,23 +21,9 @@ function constantTimeEqual(a: string, b: string): boolean {
 }
 
 export function verifyPassword(password: string, hash: string): boolean {
-  return constantTimeEqual(hashPassword(password), hash);
-}
-
-// The session cookie is `userId.HMAC(userId)` so it can't be forged by setting
-// it to a known/guessable user id.
-function signSession(userId: string): string {
-  const sig = createHmac("sha256", SESSION_SECRET).update(userId).digest("base64url");
-  return `${userId}.${sig}`;
-}
-
-function verifySession(value: string): string | null {
-  const idx = value.lastIndexOf(".");
-  if (idx <= 0) return null;
-  const userId = value.slice(0, idx);
-  const sig = value.slice(idx + 1);
-  const expected = createHmac("sha256", SESSION_SECRET).update(userId).digest("base64url");
-  return constantTimeEqual(sig, expected) ? userId : null;
+  if(process.env.NODE_ENV==="production" && password==="1234")return false
+  const [salt,value]=hash.split(":")
+  return value?constantTimeEqual(scryptSync(password,salt,64).toString("hex"),value):constantTimeEqual(createHash("sha256").update(password+"::gamenet-salt").digest("hex"),hash)
 }
 
 // Where a user lands after login, based on role.
@@ -52,7 +36,8 @@ export async function getCurrentUser() {
   const store = await cookies();
   const raw = store.get(SESSION_COOKIE)?.value;
   if (!raw) return null;
-  const userId = verifySession(raw);
+  const row=await prisma.mobileToken.findFirst({where:{token:sessionHash(raw),revokedAt:null,expiresAt:{gt:new Date()}}});
+  const userId=row?.userId;
   if (!userId) return null;
   const user = await prisma.user.findUnique({
     where: { id: userId },
@@ -83,7 +68,9 @@ export async function requireStaff() {
 
 export async function setSessionCookie(userId: string) {
   const store = await cookies();
-  store.set(SESSION_COOKIE, signSession(userId), {
+  const token=randomBytes(32).toString("hex")
+  await prisma.mobileToken.create({data:{token:sessionHash(token),userId,expiresAt:new Date(Date.now()+SESSION_DAYS*86400000)}})
+  store.set(SESSION_COOKIE,token, {
     httpOnly: true,
     sameSite: "lax",
     path: "/",
@@ -93,5 +80,7 @@ export async function setSessionCookie(userId: string) {
 
 export async function clearSessionCookie() {
   const store = await cookies();
+  const raw=store.get(SESSION_COOKIE)?.value
+  if(raw)await prisma.mobileToken.deleteMany({where:{token:sessionHash(raw)}})
   store.delete(SESSION_COOKIE);
 }

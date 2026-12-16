@@ -42,6 +42,7 @@ export async function logout() {
 }
 
 export async function ensureSeedUser() {
+  if(process.env.NODE_ENV==="production")return;
   const count = await prisma.user.count();
   if (count > 0) return;
   await prisma.user.create({

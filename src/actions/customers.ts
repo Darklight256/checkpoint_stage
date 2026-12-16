@@ -1,7 +1,8 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
-import { requireUser, requireStaff } from "@/lib/auth";
+import {wallet} from "@/lib/v2/core";
+import { requireManager, requireUser, requireStaff } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 
 export async function createCustomer(input: {
@@ -91,24 +92,11 @@ const MAX_WALLET_ADJUST = 50_000_000; // 50M Toman per single adjustment
 
 export async function adjustWallet(customerId: string, amount: number, note?: string) {
   // Wallet credit/debit is a financial operation — staff only (excludes plain workers).
-  const user = await requireStaff();
-  if (!Number.isFinite(amount) || Math.abs(amount) > MAX_WALLET_ADJUST) {
-    throw new Error("INVALID_AMOUNT");
-  }
-  await prisma.$transaction([
-    prisma.customer.update({
-      where: { id: customerId },
-      data: { walletBalance: { increment: amount } },
-    }),
-    prisma.activityLog.create({
-      data: {
-        userId: user.id,
-        action: amount >= 0 ? "wallet.charge" : "wallet.deduct",
-        entityType: "Customer",
-        entityId: customerId,
-        details: JSON.stringify({ amount, note }),
-      },
-    }),
-  ]);
+  const user=await requireManager()
+  if(!Number.isSafeInteger(amount)||!amount||Math.abs(amount)>MAX_WALLET_ADJUST)throw new Error("INVALID_AMOUNT")
+  await prisma.$transaction(async tx=>{
+    const log=await tx.activityLog.create({data:{userId:user.id,action:amount>0?"wallet.charge":"wallet.deduct",entityType:"Customer",entityId:customerId,details:JSON.stringify({amount,note})}})
+    await wallet(tx,user.id,customerId,amount,log.id,note||"تغییر اعتبار مدیر")
+  })
   revalidatePath(`/customers/${customerId}`);
 }

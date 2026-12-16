@@ -147,7 +147,7 @@ export async function setUserActive(id: string, active: boolean) {
     const target = await prisma.user.findUnique({ where: { id } });
     if (target?.role === "manager") await ensureNotLastManager(id);
   }
-  await prisma.user.update({ where: { id }, data: { active } });
+  await prisma.user.update({ where: { id }, data: { active, mobileTokens:{deleteMany:{}} } });
   revalidatePath("/admin/users");
 }
 
@@ -156,7 +156,7 @@ export async function changePassword(id: string, newPassword: string) {
   if (!newPassword || newPassword.length < 4) throw new Error("PASSWORD_TOO_SHORT");
   await prisma.user.update({
     where: { id },
-    data: { passwordHash: hashPassword(newPassword) },
+    data: { passwordHash: hashPassword(newPassword), mobileTokens:{deleteMany:{}} },
   });
   revalidatePath("/admin/users");
 }
@@ -174,7 +174,7 @@ export async function updateUser(id: string, patch: {
   }
   const data: Record<string, unknown> = {};
   if (patch.fullName !== undefined && patch.fullName.trim()) data.fullName = patch.fullName.trim();
-  if (patch.role !== undefined) data.role = patch.role;
+  if (patch.role !== undefined) { data.role = patch.role; data.mobileTokens={deleteMany:{}} }
   await prisma.user.update({ where: { id }, data });
   revalidatePath("/admin/users");
 }

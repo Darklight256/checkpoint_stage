@@ -30,9 +30,8 @@ export interface ReservationGateway {
   verify(payment: ReservationPayment): Promise<GatewayVerifyResult>;
 }
 
-// The mock is usable outside production, or in production only when explicitly allowed.
 export function mockGatewayAllowed(): boolean {
-  return process.env.NODE_ENV !== "production" || process.env.ALLOW_MOCK_GATEWAY === "1";
+  return process.env.NODE_ENV !== "production";
 }
 
 const mockGateway: ReservationGateway = {

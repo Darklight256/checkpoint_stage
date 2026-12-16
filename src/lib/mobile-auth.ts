@@ -30,6 +30,7 @@ export async function resolveMobileUser(req: Request): Promise<MobileUser | null
   const m = auth.match(/^Bearer\s+(.+)$/i);
   if (!m) return null;
   const token = m[1].trim();
+  if(token.startsWith("web:")) return null;
   const row = await prisma.mobileToken.findUnique({
     where: { token },
     include: { user: { select: { id: true, fullName: true, username: true, role: true, active: true } } },

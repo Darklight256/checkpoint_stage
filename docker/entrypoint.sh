@@ -1,6 +1,7 @@
 #!/bin/sh
 set -e
 
+if [ "$NODE_ENV" = "production" ]; then exec node server.js; fi
 # Push schema (creates DB if missing, adds new columns/tables; safe to re-run)
 echo "▸ Syncing database schema..."
 node ./node_modules/prisma/build/index.js db push --skip-generate

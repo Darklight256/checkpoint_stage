@@ -1,3 +1,5 @@
+import {wallet} from "./v2/core"
+import {randomUUID} from "node:crypto"
 // Reservation engine. Server only — imported by actions, route handlers and
 // pages; it is NOT a "use server" module, so nothing here is callable from the
 // browser directly.
@@ -881,7 +883,7 @@ export async function cancelReservationByCustomer(
     });
     if (c.count !== 1) throw new Abort(STALE);
     if (walletCredit > 0) {
-      await tx.customer.update({ where: { id: customerId }, data: { walletBalance: { increment: walletCredit } } });
+      await wallet(tx,customerId,customerId,walletCredit,randomUUID(),"اصلاح بیعانه رزرو","deposit");
     }
     await releaseAndLog(tx, r.id, {
       userId: null,
@@ -927,7 +929,7 @@ export async function cancelReservationByStaffCore(
     });
     if (c.count !== 1) throw new Abort(STALE);
     if (walletCredit > 0 && r.customerId) {
-      await tx.customer.update({ where: { id: r.customerId }, data: { walletBalance: { increment: walletCredit } } });
+      await wallet(tx,actorId,r.customerId,walletCredit,randomUUID(),"اصلاح بیعانه رزرو","deposit");
     }
     await releaseAndLog(tx, r.id, {
       userId: actorId,
@@ -1018,7 +1020,7 @@ export async function claimCheckIn(
         }
       }
       if (credited > 0) {
-        await tx.customer.update({ where: { id: r.customerId! }, data: { walletBalance: { increment: credited } } });
+        await wallet(tx,actorId,r.customerId!,credited,randomUUID(),"اصلاح بیعانه رزرو","deposit");
       }
       await logActivity(tx, {
         userId: actorId,
@@ -1072,7 +1074,7 @@ export async function revertCheckIn(claim: CheckInClaim, actorId: string): Promi
       await tx.reservationSlot.deleteMany({ where: { reservationId: claim.id, startsAt: { in: claim.restoredSlots } } });
     }
     if (claim.credited > 0 && claim.customerId) {
-      await tx.customer.update({ where: { id: claim.customerId }, data: { walletBalance: { decrement: claim.credited } } });
+      await wallet(tx,"system",claim.customerId,-claim.credited,randomUUID(),"اصلاح بیعانه رزرو","deposit");
     }
     await logActivity(tx, { userId: actorId, action: "reservation.checkin_revert", entityId: claim.id, details: { credited: claim.credited } });
   });

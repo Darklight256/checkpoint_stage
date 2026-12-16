@@ -5,6 +5,7 @@ const PREFIX = "demo-stage-";
 const id = (name) => PREFIX + name;
 
 async function seedDemo(prisma) {
+  if(process.env.NODE_ENV==="production")throw new Error("نمونه در محیط اصلی ممنوع است");
   return prisma.$transaction(async (db) => {
     const defaultTariff = await db.tariff.findFirst({ where: { isDefault: true } });
     await db.tariff.upsert({
