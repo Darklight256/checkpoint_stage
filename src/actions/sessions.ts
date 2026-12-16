@@ -47,7 +47,10 @@ export async function startSession(input: StartSessionInput) {
     tariffId = def.id;
   }
 
-  const session = await prisma.session.create({
+  const session = await prisma.$transaction(async tx=>{
+    const claimed=await tx.device.updateMany({where:{id:input.deviceId,active:true,status:{in:["free","reserved"]}},data:{status:"in_use"}})
+    if(!claimed.count)throw new Error("DEVICE_NOT_AVAILABLE")
+    return tx.session.create({
     data: {
       reservationId: input.reservationId,
       deviceId: input.deviceId,
@@ -71,9 +74,6 @@ export async function startSession(input: StartSessionInput) {
     },
   });
 
-  await prisma.device.update({
-    where: { id: input.deviceId },
-    data: { status: "in_use" },
   });
 
   await prisma.activityLog.create({
@@ -371,23 +371,16 @@ export async function addMenuOrder(input: {
   quantity: number;
 }) {
   await requireUser();
-  const item = await prisma.menuItem.findUnique({ where: { id: input.menuItemId } });
-  if (!item) throw new Error("MENU_ITEM_NOT_FOUND");
-  await prisma.menuOrder.create({
-    data: {
-      sessionId: input.sessionId,
-      menuItemId: input.menuItemId,
-      quantity: input.quantity,
-      unitPrice: item.price,
-      totalPrice: item.price * input.quantity,
-    },
-  });
-  if (item.stock != null) {
-    await prisma.menuItem.update({
-      where: { id: item.id },
-      data: { stock: { decrement: input.quantity } },
-    });
-  }
+  if(!Number.isSafeInteger(input.quantity)||input.quantity<=0)throw new Error("تعداد نامعتبر")
+  await prisma.$transaction(async tx=>{
+    const item=await tx.menuItem.findFirstOrThrow({where:{id:input.menuItemId,active:true}})
+    await tx.session.findFirstOrThrow({where:{id:input.sessionId,status:{in:["active","paused"]}}})
+    if(item.stock!==null){
+      const changed=await tx.menuItem.updateMany({where:{id:item.id,stock:{gte:input.quantity}},data:{stock:{decrement:input.quantity}}})
+      if(!changed.count)throw new Error("موجودی کافی نیست")
+    }
+    await tx.menuOrder.create({data:{...input,unitPrice:item.price,totalPrice:item.price*input.quantity}})
+  })
   revalidatePath(`/sessions/${input.sessionId}`);
 }
 
@@ -398,12 +391,10 @@ export async function removeMenuOrder(orderId: string) {
     include: { menuItem: true },
   });
   if (!order) return;
-  await prisma.menuOrder.delete({ where: { id: orderId } });
-  if (order.menuItem.stock != null) {
-    await prisma.menuItem.update({
-      where: { id: order.menuItemId },
-      data: { stock: { increment: order.quantity } },
-    });
-  }
+  await prisma.$transaction(async tx=>{
+    await tx.session.findFirstOrThrow({where:{id:order.sessionId,status:{in:["active","paused"]}}})
+    await tx.menuOrder.delete({where:{id:orderId}})
+    if(order.menuItem.stock!=null)await tx.menuItem.update({where:{id:order.menuItemId},data:{stock:{increment:order.quantity}}})
+  })
   revalidatePath(`/sessions/${order.sessionId}`);
 }

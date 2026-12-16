@@ -1,3 +1,4 @@
+import {requireManager} from "@/lib/auth"
 import { prisma } from "@/lib/prisma";
 import { formatToman, toPersianDigits } from "@/lib/format";
 import { toJalali } from "@/lib/jalali";
@@ -29,6 +30,7 @@ const METHODS = [
 ];
 
 export default async function BiDashboard(props: { searchParams: Promise<SP> }) {
+  await requireManager();
   const sp = await props.searchParams;
 
   const today = new Date();

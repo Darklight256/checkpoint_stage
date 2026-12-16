@@ -12,6 +12,7 @@ export function Pay({manager=false}:{manager?:boolean}){
  return <main className="space-y-4 text-sm">
  {status}
  {manager&&<Box title="کارمند"><select className="input" aria-label="کارمند" value={w?.owner||""} onChange={e=>pick(e.target.value)}>{v.workers.map((u:Row)=><option value={u.id} key={u.id}>{u.fullName}</option>)}</select>{!w&&<Empty/>}</Box>}
+ {!manager&&<Box title="تحویل شیفت"><Form fields={{kind:["مرحله","open",{open:"شروع",close:"پایان"}],cash:"وجه نقد شمارش‌شده",note:"شرح تحویل",checked:["کنترل دستگاه‌ها و صندوق",false,"check"]}} label="ثبت شیفت" submit={p=>send("shift",p)}/></Box>}
  {w&&<>
  <Box title={"فیش "+w.key+" • "+(w.closed?"بسته":"موقت")}><Form fields={{date:["تاریخ شمسی فیش",when,"optional"]}} label="نمایش دوره" submit={p=>asOf(p.date)}/>
  <Stats items={{"پایه ماه":w.contract&&money(w.contract),"تا امروز (برآورد)":money(w.earned),"حقوق ثبت‌شده":money(w.posted),"فروش بازی":money(w.sales),"مبنا":w.base&&money(w.base),"پورسانت احتمالی":w.estimate&&money(w.estimate.amount),"هدف روزانه":w.target!==null?money(w.target):null,"پاداش مصوب":money(w.bonus),"بازپرداخت هزینه":money(w.reimburse),"پرداختی":money(w.paid),"مسدود":money(w.held),"قابل برداشت":money(w.available),"تنخواه آزاد":money(w.petty),"تنخواه در بررسی":money(w.reserved)}}/>

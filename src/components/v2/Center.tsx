@@ -1,5 +1,6 @@
 "use client"
 import {useState} from "react"
+import {Growth} from "./Growth"
 import {Finance} from "./Finance"
 import {Pay} from "./Pay"
 import {Box,Form,Stats,Tabs,Empty,Row,states,info,date,money,fa,ver,useApi} from "./common"
@@ -14,8 +15,9 @@ export function Center(){
  const stage=(action:string,p:Row)=>send(action,p,r=>show({action,p,...r}))
  return <main className="space-y-4 text-sm">
  <h1 className="text-xl font-bold">مرکز مدیریت چک‌پوینت</h1>
- <Tabs names={["باشگاه","قواعد","تسویه‌ها","کارکنان","مالی","تنظیمات"]} active={tab} set={x=>{set(x);show(undefined)}}/>
+ <Tabs names={["باشگاه","قواعد","تسویه‌ها","کارکنان","مالی","رشد","تنظیمات"]} active={tab} set={x=>{set(x);show(undefined)}}/>
  {status}
+ {tab==="رشد"&&<Growth/>}
  {tab==="مالی"&&<Finance/>}
  {tab==="کارکنان"&&<Pay manager/>}
  {tab==="باشگاه"&&<>

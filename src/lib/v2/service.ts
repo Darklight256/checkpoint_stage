@@ -1,3 +1,4 @@
+import {growth,growthView} from "./growth"
 import {importer} from "./import"
 import {finance,report} from "./finance"
 import {workplace,payroll} from "./pay"
@@ -5,6 +6,7 @@ import {DB,Actor,Input,add,check,config,data,day,digest,get,json,policy,revise,r
 import {summary,budget,settle,refund,customer,quote} from "./club"
 import {orderDecision,rule,templates} from "./missions"
 export async function execute(db:DB,a:Actor,action:string,p:Input){
+ if(["campaign","waitlist","shift","stock","outage","holiday","drain","ask"].includes(action))return growth(db,a,action,p)
  if(action==="order")return orderDecision(db,a,p)
  if(a.role==="customer")return customer(db,a,action,p)
  role(a,"worker","manager","operator")
@@ -46,6 +48,7 @@ export async function view(db:DB,a:Actor,p:Input){
  const orders=await db.document.findMany({where:{kind:{in:["order","service"]},state:"active"}})
  const staff={orders,devices,...await workplace(db,a,p)}
  if(a.role!=="manager")return staff
+ if(p.section==="growth")return {devices,...await growthView(db,p)}
  if(p.section==="finance")return {...await report(db,p),batches:await db.document.findMany({where:{kind:"import"},select:{id:true,at:true,state:true,version:true}})}
  return {...staff,templates,budget:await budget(db),policy:await policy(db),docs:await db.document.findMany({where:{kind:{in:["sale","rule","shop","unfunded","shortfall","feedback","policy","fixture"]}},orderBy:{at:"desc"},take:300})}
 }

@@ -65,8 +65,8 @@ const DEFAULTS: ShopSettings = {
   // Off until the shop has set up its catalog (the dev seed turns it on).
   reservationEnabled: false,
   reservationDepositPercent: 30,
-  reservationOpenTime: "10:00",
-  reservationCloseTime: "02:00",
+  reservationOpenTime: "12:00",
+  reservationCloseTime: "00:00",
   reservationDaysAhead: 7,
   reservationMinLeadMinutes: 60,
   reservationMaxHours: 5,
