@@ -1,0 +1,10 @@
+*.db*
+*.sqlite*
+*.pass
+*.hash
+*.env
+*.xlsx
+*.tar.gz
+*.lock
+private/
+__pycache__/
